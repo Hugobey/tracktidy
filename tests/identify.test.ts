@@ -143,6 +143,23 @@ describe('youtube name parsing', () => {
     expect(localProposal({ sourceName: 'night.mp3', artist: 'Bicep', title: 'Night - Drive' })).toBeNull();
   });
 
+  it('drops a repeated artist from the title', () => {
+    expect(
+      localProposal({
+        sourceName: "Dombresky - Dombresky - It's a Party [Official Audio].mp3",
+        artist: '',
+        title: '',
+      }),
+    ).toEqual({ artist: 'Dombresky', title: "It's a Party" });
+    expect(
+      localProposal({
+        sourceName: 'audio.mp3',
+        artist: 'Dombresky',
+        title: "Dombresky - Dombresky - It's a Party [Official Audio]",
+      }),
+    ).toEqual({ artist: 'Dombresky', title: "It's a Party" });
+  });
+
   it('strips free download without inventing a new artist', () => {
     expect(
       localProposal({

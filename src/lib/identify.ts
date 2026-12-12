@@ -161,6 +161,21 @@ function untrustedArtist(artist: string): boolean {
   return looksDirty(artist) || /\b(?:topic|vevo|records?|recordings|official|youtube|music)\b/i.test(artist);
 }
 
+/** "Dombresky - Dombresky - It's a Party" keeps one artist and the song. */
+function dropRepeatedArtist(artist: string, title: string): string {
+  let next = title.trim();
+  const name = artist.trim();
+  if (!name) return next;
+  for (let guard = 0; guard < 4; guard += 1) {
+    const parts = next.split(/\s+[-–—|]\s+/).map((part) => part.trim()).filter(Boolean);
+    if (parts.length < 2 || !sameText(parts[0], name)) break;
+    const rest = parts.slice(1).join(' - ').trim();
+    if (!rest) break;
+    next = rest;
+  }
+  return next;
+}
+
 export function splitArtistTitle(value: string): ParsedName | null {
   const parts = value
     .split(/\s+[-–—]\s+|\s+\|\s+/)
@@ -168,7 +183,7 @@ export function splitArtistTitle(value: string): ParsedName | null {
     .filter(Boolean);
   if (parts.length < 2) return null;
   const artist = parts[0];
-  const title = parts.slice(1).join(' - ');
+  const title = dropRepeatedArtist(artist, parts.slice(1).join(' - '));
   if (!/[A-Za-z0-9]/.test(artist) || !/[A-Za-z0-9]/.test(title)) return null;
   if (artist.length > 160 || title.length > 200) return null;
   return { artist, title };
@@ -232,7 +247,7 @@ function finish(parsed: ParsedName, knownAlbum: string): ParsedName {
   const known = stripKnownAlbum(parsed.title, knownAlbum);
   const peeled = peelTitle(known.title);
   const album = peeled.album || known.album;
-  const next: ParsedName = { artist: parsed.artist, title: peeled.title };
+  const next: ParsedName = { artist: parsed.artist, title: dropRepeatedArtist(parsed.artist, peeled.title) };
   if (album) next.album = album;
   return next;
 }
@@ -414,7 +429,7 @@ export async function resolveTrackName(input: NameInput, deps: ArtworkDeps = {})
   try {
     const chosen = await lookupRecording(local, deps);
     if (chosen) {
-      const name: ParsedName = { artist: chosen.artist, title: chosen.title };
+      const name: ParsedName = { artist: chosen.artist, title: dropRepeatedArtist(chosen.artist, chosen.title) };
       if (local.album) name.album = local.album;
       const albumAlready = (input.album ?? '').trim();
       if (name.artist === artist && name.title === title && !(name.album && !albumAlready)) {
