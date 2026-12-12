@@ -37,7 +37,7 @@ const MAX_RELEASE_CHECKS = 5;
 const MAX_IMAGE_BYTES = 1_500_000;
 const MAX_EDGE = 800;
 
-type Credit = { name?: string; artist?: { name?: string } };
+type Credit = { name?: string; joinphrase?: string; artist?: { name?: string } };
 
 type ReleaseGroup = {
   'primary-type'?: string;
@@ -61,12 +61,14 @@ type RecordingRecord = {
 };
 
 const resultCache = new Map<string, ArtworkHit[]>();
+const nameCache = new Map<string, RecordingName[]>();
 const imageCache = new Map<string, Promise<{ bytes: Uint8Array; mime: ImageMime }>>();
 let queue: Promise<void> = Promise.resolve();
 let nextRequestAt = 0;
 
 export function resetArtworkSearchForTests(): void {
   resultCache.clear();
+  nameCache.clear();
   imageCache.clear();
   queue = Promise.resolve();
   nextRequestAt = 0;
@@ -131,6 +133,65 @@ function creditNames(credits: Credit[] | undefined): string[] {
     .filter(Boolean);
 }
 
+function creditLabel(credits: Credit[] | undefined): string {
+  const list = credits ?? [];
+  if (list.some((credit) => credit.joinphrase)) {
+    return list
+      .map((credit) => `${credit.name || credit.artist?.name || ''}${credit.joinphrase ?? ''}`)
+      .join('')
+      .replace(/\s+/g, ' ')
+      .trim();
+  }
+  return creditNames(list).join(' ');
+}
+
+export type RecordingName = {
+  id: string;
+  title: string;
+  artist: string;
+  credits: string[];
+  score: number;
+};
+
+/**
+ * Recording search. A blank artist searches by title only. One request, paced with artwork lookups.
+ * Title-only results are ranked by text, not by which recording is the well-known one.
+ */
+export async function searchRecordingNames(
+  artist: string,
+  title: string,
+  deps: ArtworkDeps = {},
+): Promise<RecordingName[]> {
+  const name = artist.trim();
+  const song = title.trim();
+  if (!song) return [];
+  const key = `${name.toLowerCase()}\n${song.toLowerCase()}`;
+  const cached = nameCache.get(key);
+  if (cached) return cached;
+  const lucene = name
+    ? `recording:"${escapeLucene(song)}" AND artist:"${escapeLucene(name)}"`
+    : `recording:"${escapeLucene(song)}"`;
+  const limit = name ? 5 : 25;
+  const searchUrl = `https://musicbrainz.org/ws/2/recording?query=${encodeURIComponent(lucene)}&fmt=json&limit=${limit}`;
+  const found = asRecordings(await musicBrainz(searchUrl, deps)).flatMap((recording) => {
+    if (typeof recording.id !== 'string' || !isUuid(recording.id)) return [];
+    const credits = creditNames(recording['artist-credit']);
+    const label = creditLabel(recording['artist-credit']);
+    const recordingTitle = recording.title?.trim() ?? '';
+    if (!label || !recordingTitle || credits.length === 0) return [];
+    const hit: RecordingName = {
+      id: recording.id,
+      title: recordingTitle,
+      artist: label,
+      credits,
+      score: recording.score ?? 0,
+    };
+    return [hit];
+  });
+  nameCache.set(key, found);
+  return found;
+}
+
 function titleMatches(recordingTitle: string, title: string, remix: string): boolean {
   if (same(recordingTitle, title)) return true;
   return remix.trim().length > 0 && same(recordingTitle, `${title} ${remix}`);
@@ -187,8 +248,9 @@ async function musicBrainz(url: string, deps: ArtworkDeps): Promise<unknown> {
     let response: Response;
     try {
       const headers: Record<string, string> = { Accept: 'application/json' };
-      // Browsers refuse to send a custom User-Agent. MusicBrainz still accepts the browser's own.
-      if (typeof navigator === 'undefined') headers['User-Agent'] = USER_AGENT;
+      // Browsers refuse a custom User-Agent and send their own. Node has navigator and no window,
+      // and MusicBrainz rejects it unless the app identifies itself.
+      if (typeof window === 'undefined') headers['User-Agent'] = USER_AGENT;
       response = await fetchImpl(url, { headers });
     } catch {
       throw new ArtworkSearchError(

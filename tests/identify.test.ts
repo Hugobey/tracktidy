@@ -1,0 +1,448 @@
+import { beforeEach, describe, expect, it } from 'vitest';
+import { resetArtworkSearchForTests, type ArtworkDeps, type RecordingName } from '../src/lib/artwork.ts';
+import {
+  adoptRecording,
+  localProposal,
+  matchSummary,
+  resolveTrackName,
+  splitArtistTitle,
+  stripYoutubeNoise,
+} from '../src/lib/identify.ts';
+
+const RECORDING = '01234567-89ab-4cde-8f01-23456789abcd';
+
+function jsonResponse(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { 'content-type': 'application/json' },
+  });
+}
+
+function recording(artist: string, title: string, credits = [artist], score = 100): RecordingName {
+  return { id: RECORDING, artist, title, credits, score };
+}
+
+describe('youtube name parsing', () => {
+  it('strips official video wording and splits artist and title', () => {
+    expect(stripYoutubeNoise('BICEP - Glue (Official Music Video).mp3')).toBe('BICEP - Glue');
+    expect(localProposal({ sourceName: 'BICEP - Glue (Official Music Video).mp3', artist: '', title: '' })).toEqual({
+      artist: 'BICEP',
+      title: 'Glue',
+    });
+  });
+
+  it('keeps a real parenthetical and drops the youtube tag around it', () => {
+    expect(
+      localProposal({
+        sourceName: 'Peggy Gou - (It Goes Like) Nanana [Official Audio].mp3',
+        artist: '',
+        title: 'Peggy Gou - (It Goes Like) Nanana [Official Audio]',
+      }),
+    ).toEqual({ artist: 'Peggy Gou', title: '(It Goes Like) Nanana' });
+    expect(
+      localProposal({
+        sourceName: 'Artist - Title (Extended Mix) (Official Video).mp3',
+        artist: '',
+        title: '',
+      }),
+    ).toEqual({ artist: 'Artist', title: 'Title (Extended Mix)' });
+  });
+
+  it('drops site prefixes, track numbers, pipes, and topic channels', () => {
+    expect(stripYoutubeNoise('y2mate.com - Fred again.. - adore u (Official Video)')).toBe('Fred again.. - adore u');
+    expect(splitArtistTitle('Fred again.. - adore u')).toEqual({ artist: 'Fred again..', title: 'adore u' });
+    expect(stripYoutubeNoise('Artist - Title | Official Audio')).toBe('Artist - Title');
+    expect(stripYoutubeNoise('01 - Artist - Title')).toBe('Artist - Title');
+    expect(stripYoutubeNoise('Bicep - Topic')).toBe('Bicep');
+    expect(splitArtistTitle('Nu-Disco Anthem')).toBeNull();
+  });
+
+  it('reads a youtube title out of the title tag', () => {
+    expect(
+      localProposal({
+        sourceName: 'audio.mp3',
+        artist: '',
+        title: 'BICEP - Glue (Official Music Video)',
+      }),
+    ).toEqual({ artist: 'BICEP', title: 'Glue' });
+  });
+
+  it('replaces a topic channel when the filename has the song', () => {
+    expect(
+      localProposal({
+        sourceName: 'Bicep - Glue (Official Video).mp3',
+        artist: 'Bicep - Topic',
+        title: 'Glue',
+      }),
+    ).toEqual({ artist: 'Bicep', title: 'Glue' });
+  });
+
+  it('leaves a filled artist alone when the title is already just the song', () => {
+    expect(
+      localProposal({
+        sourceName: 'Bicep - Glue (Official Video).mp3',
+        artist: 'Some Channel',
+        title: 'Glue',
+      }),
+    ).toBeNull();
+  });
+
+  it('takes an album, label, or year off the title and keeps the mix', () => {
+    expect(
+      localProposal({
+        sourceName: 'Kavinsky - Nightcall (Drive Original Movie Soundtrack).mp3',
+        artist: 'Kavinsky',
+        title: 'Nightcall (Drive Original Movie Soundtrack)',
+      }),
+    ).toEqual({ artist: 'Kavinsky', title: 'Nightcall', album: 'Drive Original Movie Soundtrack' });
+    expect(
+      localProposal({
+        sourceName: 'Mason vs Princess Superstar - Perfect (Exceeder) [Saltburn Soundtrack].mp3',
+        artist: '',
+        title: '',
+      }),
+    ).toEqual({ artist: 'Mason vs Princess Superstar', title: 'Perfect (Exceeder)', album: 'Saltburn Soundtrack' });
+    expect(
+      localProposal({
+        sourceName: 'SIDEPIECE - Acrobatic [Insomniac Records].mp3',
+        artist: '',
+        title: '',
+      }),
+    ).toEqual({ artist: 'SIDEPIECE', title: 'Acrobatic' });
+    expect(
+      localProposal({
+        sourceName: 'Robin S - Show Me Love [1993].mp3',
+        artist: 'Robin S',
+        title: 'Show Me Love [1993]',
+      }),
+    ).toEqual({ artist: 'Robin S', title: 'Show Me Love' });
+    expect(
+      localProposal({
+        sourceName: 'Noir & Haze - Around [Solomun Vox Mix] - NMB037.mp3',
+        artist: '',
+        title: '',
+      }),
+    ).toEqual({ artist: 'Noir & Haze', title: 'Around [Solomun Vox Mix]' });
+    expect(
+      localProposal({
+        sourceName: 'RÜFÜS DU SOL - On My Knees (Adriatique Remix).mp3',
+        artist: '',
+        title: '',
+      }),
+    ).toEqual({ artist: 'RÜFÜS DU SOL', title: 'On My Knees (Adriatique Remix)' });
+    expect(
+      localProposal({
+        sourceName: 'Chris Lake & Aluna - Beggin\' [Official Visualizer].mp3',
+        artist: '',
+        title: '',
+      }),
+    ).toEqual({ artist: 'Chris Lake & Aluna', title: "Beggin'" });
+  });
+
+  it('keeps a title that already contains a dash', () => {
+    expect(localProposal({ sourceName: 'night.mp3', artist: 'Bicep', title: 'Night - Drive' })).toBeNull();
+  });
+
+  it('strips free download without inventing a new artist', () => {
+    expect(
+      localProposal({
+        sourceName: 'kian blake - harbour line (free download).mp3',
+        artist: 'kian blake',
+        title: 'harbour line (free download)',
+      }),
+    ).toEqual({ artist: 'kian blake', title: 'harbour line' });
+  });
+
+  it('does not propose a change when the tags already match the filename', () => {
+    expect(
+      localProposal({
+        sourceName: 'kian blake - harbour line (free download).mp3',
+        artist: 'Kian Blake',
+        title: 'Harbour Line',
+      }),
+    ).toEqual({ artist: 'kian blake', title: 'harbour line' });
+  });
+});
+
+describe('recording confirmation', () => {
+  beforeEach(() => {
+    resetArtworkSearchForTests();
+  });
+
+  it('writes the MusicBrainz credit and keeps a mix the catalog does not list', () => {
+    expect(adoptRecording({ artist: 'BICEP', title: 'Glue' }, [recording('Bicep', 'Glue')])).toEqual({
+      artist: 'Bicep',
+      title: 'Glue',
+    });
+    expect(
+      adoptRecording({ artist: 'Bicep', title: 'Glue (Extended Mix)' }, [recording('Bicep', 'Glue', ['Bicep'], 90)]),
+    ).toEqual({ artist: 'Bicep', title: 'Glue (Extended Mix)' });
+    expect(
+      adoptRecording({ artist: 'Bicep', title: 'Glue' }, [recording('Bicep feat. Clara', 'Glue', ['Bicep', 'Clara'])]),
+    ).toEqual({ artist: 'Bicep feat. Clara', title: 'Glue' });
+    expect(
+      adoptRecording({ artist: 'Bicep', title: 'Glue' }, [
+        recording('Other', 'Glue', ['Other'], 100),
+        recording('Bicep', 'Glue', ['Bicep'], 40),
+      ]),
+    ).toEqual({ artist: 'Bicep', title: 'Glue' });
+    expect(adoptRecording({ artist: 'Bicep', title: 'Glue' }, [recording('Bicep', 'Opus')])).toBeNull();
+  });
+
+  it('looks up every titled track and keeps the tags when MusicBrainz has no recording', async () => {
+    let calls = 0;
+    const deps: ArtworkDeps = {
+      sleep: async () => undefined,
+      now: () => 0,
+      fetch: () => {
+        calls += 1;
+        return Promise.resolve(jsonResponse({ recordings: [] }));
+      },
+    };
+    const same = await resolveTrackName(
+      {
+        sourceName: 'kian blake - harbour line (free download).mp3',
+        artist: 'Kian Blake',
+        title: 'Harbour Line',
+      },
+      deps,
+    );
+    expect(same).toMatchObject({ outcome: 'unchanged', artist: 'Kian Blake', title: 'Harbour Line' });
+    expect(calls).toBe(2);
+
+    const parsed = await resolveTrackName(
+      { sourceName: 'BICEP - Glue (Official Video).mp3', artist: '', title: '' },
+      deps,
+    );
+    expect(parsed).toMatchObject({ outcome: 'matched', artist: 'BICEP', title: 'Glue', lookupFailed: false });
+    expect(calls).toBe(4);
+  });
+
+  it('writes the artist named in the title and the MusicBrainz recording title', async () => {
+    const deps: ArtworkDeps = {
+      sleep: async () => undefined,
+      now: () => 0,
+      fetch: (input) => {
+        const text = decodeURIComponent(input);
+        const hit = text.includes('artist:"Duke"') && text.includes('recording:"So In Love With You"');
+        return Promise.resolve(
+          jsonResponse({
+            recordings: hit
+              ? [{ id: RECORDING, title: 'So in Love With You', score: 100, 'artist-credit': [{ name: 'Duke' }] }]
+              : [],
+          }),
+        );
+      },
+    };
+    const decision = await resolveTrackName(
+      {
+        sourceName: '007 - Duke - So In Love With You.mp3',
+        artist: 'Lucas Ellis',
+        title: 'Duke - So In Love With You',
+      },
+      deps,
+    );
+    expect(decision).toMatchObject({ outcome: 'confirmed', artist: 'Duke', title: 'So in Love With You' });
+  });
+
+  it('does not replace the artist with a different recording that shares the title', async () => {
+    const deps: ArtworkDeps = {
+      sleep: async () => undefined,
+      now: () => 0,
+      fetch: () =>
+        Promise.resolve(
+          jsonResponse({
+            recordings: [{ id: RECORDING, title: 'Glue', score: 100, 'artist-credit': [{ name: 'Jen Gloeckner' }] }],
+          }),
+        ),
+    };
+    const decision = await resolveTrackName(
+      { sourceName: 'glue.mp3', artist: 'Some Channel', title: 'Glue' },
+      deps,
+    );
+    expect(decision).toMatchObject({ outcome: 'unchanged', artist: 'Some Channel', title: 'Glue' });
+  });
+
+  it('uses the filename artist when the tag artist is someone else', async () => {
+    const deps: ArtworkDeps = {
+      sleep: async () => undefined,
+      now: () => 0,
+      fetch: (input) => {
+        const text = decodeURIComponent(input);
+        const hit = text.includes('artist:"Bicep"') && text.includes('recording:"Glue"');
+        return Promise.resolve(
+          jsonResponse({
+            recordings: hit
+              ? [{ id: RECORDING, title: 'Glue', score: 100, 'artist-credit': [{ name: 'Bicep' }] }]
+              : [],
+          }),
+        );
+      },
+    };
+    const decision = await resolveTrackName(
+      {
+        sourceName: 'Bicep - Glue (Official Video).mp3',
+        artist: 'Some Channel',
+        title: 'Glue',
+      },
+      deps,
+    );
+    expect(decision).toMatchObject({ outcome: 'confirmed', artist: 'Bicep', title: 'Glue' });
+  });
+
+  it('drops the album from the title and stores it when the filename names the artist', async () => {
+    const deps: ArtworkDeps = {
+      sleep: async () => undefined,
+      now: () => 0,
+      fetch: (input) => {
+        const text = decodeURIComponent(input);
+        const hit = text.includes('artist:"Kavinsky"') && text.includes('recording:"Nightcall"');
+        return Promise.resolve(
+          jsonResponse({
+            recordings: hit
+              ? [{ id: RECORDING, title: 'Nightcall', score: 100, 'artist-credit': [{ name: 'Kavinsky' }] }]
+              : [],
+          }),
+        );
+      },
+    };
+    const decision = await resolveTrackName(
+      {
+        sourceName: 'Kavinsky - Nightcall (Drive Original Movie Soundtrack).mp3',
+        artist: 'Some Channel',
+        title: 'Nightcall (Drive Original Movie Soundtrack)',
+      },
+      deps,
+    );
+    expect(decision).toMatchObject({
+      outcome: 'confirmed',
+      artist: 'Kavinsky',
+      title: 'Nightcall',
+      album: 'Drive Original Movie Soundtrack',
+    });
+  });
+
+  it('uses a swapped artist and title when that is the recording', async () => {
+    const deps: ArtworkDeps = {
+      sleep: async () => undefined,
+      now: () => 0,
+      fetch: (input) => {
+        const text = decodeURIComponent(input);
+        const swapped = text.includes('artist:"Calvin Harris"');
+        return Promise.resolve(
+          jsonResponse({
+            recordings: swapped
+              ? [
+                  {
+                    id: RECORDING,
+                    title: 'Summer',
+                    score: 100,
+                    'artist-credit': [{ name: 'Calvin Harris', joinphrase: '' }],
+                  },
+                ]
+              : [],
+          }),
+        );
+      },
+    };
+    const decision = await resolveTrackName(
+      { sourceName: 'Summer - Calvin Harris (Official Video).mp3', artist: '', title: '' },
+      deps,
+    );
+    expect(decision).toMatchObject({ outcome: 'confirmed', artist: 'Calvin Harris', title: 'Summer' });
+  });
+
+  it('keeps the parsed name when MusicBrainz does not answer', async () => {
+    const deps: ArtworkDeps = {
+      sleep: async () => undefined,
+      now: () => 0,
+      fetch: () => Promise.resolve(jsonResponse({}, 503)),
+    };
+    const decision = await resolveTrackName(
+      { sourceName: 'BICEP - Glue (Official Video).mp3', artist: '', title: '' },
+      deps,
+    );
+    expect(decision).toMatchObject({ outcome: 'matched', artist: 'BICEP', title: 'Glue', lookupFailed: true });
+  });
+
+  it('drops a trailing album when the recording title is the song', async () => {
+    const deps: ArtworkDeps = {
+      sleep: async () => undefined,
+      now: () => 0,
+      fetch: (input) => {
+        const text = decodeURIComponent(input);
+        const song = text.includes('recording:"Nightcall"');
+        return Promise.resolve(
+          jsonResponse({
+            recordings: song
+              ? [{ id: RECORDING, title: 'Nightcall', score: 100, 'artist-credit': [{ name: 'Kavinsky' }] }]
+              : [],
+          }),
+        );
+      },
+    };
+    const decision = await resolveTrackName(
+      {
+        sourceName: 'Kavinsky - Nightcall (Drive Original Movie Soundtrack).mp3',
+        artist: 'Kavinsky',
+        title: 'Nightcall (Drive Original Movie Soundtrack)',
+      },
+      deps,
+    );
+    expect(decision).toMatchObject({
+      outcome: 'confirmed',
+      artist: 'Kavinsky',
+      title: 'Nightcall',
+      album: 'Drive Original Movie Soundtrack',
+    });
+  });
+
+  it('keeps a version when that longer recording is the one MusicBrainz returns', async () => {
+    const deps: ArtworkDeps = {
+      sleep: async () => undefined,
+      now: () => 0,
+      fetch: () =>
+        Promise.resolve(
+          jsonResponse({
+            recordings: [
+              {
+                id: RECORDING,
+                title: 'Perfect (Exceeder)',
+                score: 90,
+                'artist-credit': [{ name: 'Mason vs Princess Superstar' }],
+              },
+            ],
+          }),
+        ),
+    };
+    const decision = await resolveTrackName(
+      {
+        sourceName: 'Mason vs Princess Superstar - Perfect (Exceeder).mp3',
+        artist: '',
+        title: '',
+      },
+      deps,
+    );
+    expect(decision).toMatchObject({ title: 'Perfect (Exceeder)' });
+    expect(decision.album).toBeUndefined();
+  });
+
+  it('leaves a file with no artist and title split untouched', async () => {
+    const decision = await resolveTrackName({ sourceName: 'track_04_final.mp3', artist: '', title: '' });
+    expect(decision.outcome).toBe('unsplit');
+  });
+});
+
+describe('match summary', () => {
+  it('describes what the crate pass did', () => {
+    expect(matchSummary({ matched: 0, confirmed: 0, unsplit: 0, unchanged: 4, lookupFailed: false })).toBe(
+      'These tracks already have an artist and a title.',
+    );
+    expect(matchSummary({ matched: 8, confirmed: 5, unsplit: 2, unchanged: 1, lookupFailed: false })).toBe(
+      'MusicBrainz set the artist and title on 5 tracks. 3 tracks keep the name parsed from the file. 2 tracks had no artist and title to split.',
+    );
+    expect(matchSummary({ matched: 1, confirmed: 0, unsplit: 0, unchanged: 0, lookupFailed: true })).toBe(
+      '1 track keeps the name parsed from the file. MusicBrainz did not answer, so the names stay as parsed.',
+    );
+  });
+});
