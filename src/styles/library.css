@@ -321,13 +321,14 @@
 }
 
 .lib-table {
-  min-width: 1324px;
+  min-width: 1382px;
 }
 
 .lib-head,
-.lib-row {
+.lib-row,
+.lib-loading-row {
   display: grid;
-  grid-template-columns: 32px 96px minmax(240px, 1.35fr) 148px 68px 76px minmax(168px, 0.95fr) minmax(340px, 2.1fr) 156px;
+  grid-template-columns: 32px 96px minmax(140px, 1.1fr) minmax(120px, 0.85fr) minmax(140px, 1fr) 148px 68px 76px minmax(100px, 0.7fr) minmax(150px, 1.25fr) 156px;
   column-gap: 14px;
   align-items: center;
 }
@@ -371,7 +372,7 @@
   position: relative;
   display: grid;
   grid-template-columns: 36px minmax(0, 1fr);
-  grid-template-rows: 20px 16px 14px;
+  grid-template-rows: 20px 14px;
   column-gap: 10px;
   align-content: center;
   min-width: 0;
@@ -394,6 +395,7 @@
 
 .lib-title,
 .lib-artist,
+.lib-album,
 .lib-source {
   white-space: nowrap;
   overflow: hidden;
@@ -402,7 +404,7 @@
 
 .lib-cover-wrap {
   position: relative;
-  grid-row: 1 / span 3;
+  grid-row: 1 / span 2;
   width: 36px;
   height: 36px;
   align-self: center;
@@ -482,13 +484,14 @@
   line-height: 20px;
 }
 
-.lib-artist {
-  grid-column: 2;
-  height: 16px;
-  color: var(--lib-muted);
+.lib-artist,
+.lib-album {
+  max-width: 100%;
   font-size: 13px;
-  line-height: 16px;
+  line-height: 18px;
 }
+
+.lib-album { color: var(--lib-muted); }
 
 .lib-cell-empty { color: var(--lib-faint); }
 
@@ -1015,15 +1018,11 @@
 
 .lib-loading {
   margin-top: 8px;
-  min-width: 1324px;
+  min-width: 1382px;
   border-top: 1px solid var(--lib-line);
 }
 
 .lib-loading-row {
-  display: grid;
-  grid-template-columns: 32px 96px minmax(240px, 1.35fr) 148px 68px 76px minmax(168px, 0.95fr) minmax(340px, 2.1fr) 156px;
-  column-gap: 14px;
-  align-items: center;
   height: 84px;
   padding: 8px;
   border-bottom: 1px solid var(--lib-line);
@@ -1093,7 +1092,7 @@
 }
 
 .lib-skel-cover {
-  grid-row: 1 / span 3;
+  grid-row: 1 / span 2;
   width: 36px;
   height: 36px;
   align-self: center;
@@ -1101,7 +1100,7 @@
 }
 
 .lib-skel-title { grid-column: 2; width: 68%; height: 12px; margin-top: 4px; }
-.lib-skel-artist { grid-column: 2; width: 46%; height: 10px; margin-top: 3px; }
+.lib-skel-field { width: 72%; height: 12px; }
 .lib-skel-wave { width: 132px; height: 28px; border-radius: 8px; }
 .lib-skel-chip { width: 52px; height: 16px; border-radius: 999px; }
 .lib-skel-wide { width: 88px; }

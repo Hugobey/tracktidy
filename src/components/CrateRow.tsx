@@ -106,6 +106,8 @@ function TextCell({
       <button
         type="button"
         className={value.trim() ? `lib-cell ${className}` : `lib-cell lib-cell-empty ${className}`}
+        aria-label={label}
+        title={value.trim() || undefined}
         onClick={() => {
           setDraft(value);
           setEditing(true);
@@ -331,8 +333,13 @@ export function CrateRow({
         <span role="cell" className="lib-track">
           <span className="lib-skel lib-skel-cover" />
           <span className="lib-skel lib-skel-title" />
-          <span className="lib-skel lib-skel-artist" />
           <span className="lib-source">{row.sourceName}</span>
+        </span>
+        <span role="cell">
+          <span className="lib-skel lib-skel-field" />
+        </span>
+        <span role="cell">
+          <span className="lib-skel lib-skel-field" />
         </span>
         <span role="cell">
           <span className="lib-skel lib-skel-wave" />
@@ -412,6 +419,9 @@ export function CrateRow({
           className="lib-title"
           onSave={(value) => onField('title', value)}
         />
+        <span className="lib-source">{row.sourceName}</span>
+      </span>
+      <span role="cell" className="lib-morph">
         <TextCell
           value={row.fields.artist}
           empty="Add artist"
@@ -419,7 +429,15 @@ export function CrateRow({
           className="lib-artist"
           onSave={(value) => onField('artist', value)}
         />
-        <span className="lib-source">{row.sourceName}</span>
+      </span>
+      <span role="cell" className="lib-morph">
+        <TextCell
+          value={row.fields.album}
+          empty="Add album"
+          label={`Album for ${row.sourceName}`}
+          className="lib-album"
+          onSave={(value) => onField('album', value)}
+        />
       </span>
       <span role="cell" className="lib-morph">
         <FrequencyWave bands={row.bands} />

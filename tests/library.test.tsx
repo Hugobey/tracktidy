@@ -167,6 +167,65 @@ describe('pro library page', () => {
     expect(html).toContain('Loading more tracks');
   });
 
+  it('shows artist and album in their own columns', () => {
+    const fields = {
+      artist: 'Daft Punk',
+      title: 'One More Time',
+      remix: '',
+      album: 'Discovery',
+      genre: 'French House',
+      bpm: '123',
+      key: '10B',
+    };
+    const row = liveRow({ fields, cleaned: fields, original: fields });
+    const html = renderToStaticMarkup(
+      <CrateLibrary
+        rows={[row]}
+        selected={new Set()}
+        onToggleRow={() => undefined}
+        onToggleAll={() => undefined}
+        onField={() => undefined}
+        onRemove={() => undefined}
+        onReset={() => undefined}
+        onEdit={() => undefined}
+        onStop={() => undefined}
+        selectedCount={0}
+        genreDraft=""
+        bpmDraft=""
+        deleteArmed={false}
+        onGenre={() => undefined}
+        onBpmDraft={() => undefined}
+        onApplyBpm={() => undefined}
+        onClean={() => undefined}
+        onCase={() => undefined}
+        onDelete={() => undefined}
+        lockedIds={new Set()}
+        onUnlock={() => undefined}
+      />,
+    );
+    expect(html.indexOf('>Track<')).toBeLessThan(html.indexOf('>Artist<'));
+    expect(html.indexOf('>Artist<')).toBeLessThan(html.indexOf('>Album<'));
+    expect(html.indexOf('>Album<')).toBeLessThan(html.indexOf('>BPM<'));
+    expect(html).toContain('aria-label="Artist for night.mp3"');
+    expect(html).toContain('aria-label="Album for night.mp3"');
+    expect(html).toContain('>Daft Punk<');
+    expect(html).toContain('>Discovery<');
+
+    const empty = renderToStaticMarkup(
+      <CrateRow
+        row={liveRow()}
+        selected={false}
+        onToggle={() => undefined}
+        onField={() => undefined}
+        onRemove={() => undefined}
+        onReset={() => undefined}
+        onEdit={() => undefined}
+        onStop={() => undefined}
+      />,
+    );
+    expect(empty).toContain('Add album');
+  });
+
   it('offers a preview button once a track has audio', () => {
     const props = {
       selected: false,

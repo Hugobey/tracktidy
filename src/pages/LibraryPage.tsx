@@ -72,6 +72,8 @@ function CrateLoading() {
           <span className="lib-skel lib-skel-box" />
           <span className="lib-skel lib-skel-chip" />
           <span className="lib-skel lib-skel-line" />
+          <span className="lib-skel lib-skel-field" />
+          <span className="lib-skel lib-skel-field" />
           <span className="lib-skel lib-skel-wave" />
           <span className="lib-skel lib-skel-chip" />
           <span className="lib-skel lib-skel-chip" />

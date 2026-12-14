@@ -140,6 +140,8 @@ export function CrateLibrary({
               </span>
               <span role="columnheader">Status</span>
               <span role="columnheader">Track</span>
+              <span role="columnheader">Artist</span>
+              <span role="columnheader">Album</span>
               <span role="columnheader">{PRO_COPY.libraryWave}</span>
               <span role="columnheader">BPM</span>
               <span role="columnheader">Key</span>
