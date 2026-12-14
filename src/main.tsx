@@ -12,11 +12,12 @@ import './styles/guides.css';
 import App from './App.tsx';
 import { disableAnalytics } from './lib/analytics.ts';
 import { applyDeviceQuery, isOwnerDevice } from './lib/device.ts';
-import { applyProQuery } from './lib/pro.ts';
+import { applyProQuery, claimPendingCheckoutReturn } from './lib/pro.ts';
 import { stopPostHog } from './lib/posthog-client.ts';
 
 applyDeviceQuery();
 applyProQuery();
+claimPendingCheckoutReturn();
 if (isOwnerDevice()) {
   disableAnalytics();
   stopPostHog();

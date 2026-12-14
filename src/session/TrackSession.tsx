@@ -269,12 +269,34 @@ export function TrackSessionProvider({ children }: { children: ReactNode }) {
     void ingest(file, extra);
   }
 
+  function openPlaylist(files: File[]) {
+    const list = files.filter((file) => file instanceof File);
+    if (list.length <= 1) {
+      if (list[0]) openFile(list[0], false);
+      return;
+    }
+    pendingExtras.current = [];
+    setExtraNote(null);
+    setImportError(null);
+    if (phaseRef.current === 'processing') {
+      loadId.current += 1;
+      setPhase('idle');
+      setTrack(null);
+      trackRef.current = null;
+    }
+    offerCrateFiles(list);
+    navigate('/pro');
+  }
+
   function acceptFiles(list: FileList | File[]) {
     const files = Array.from(list);
-    const file = files[0];
-    if (!file) return;
-    pendingExtras.current = files.slice(1);
-    openFile(file, files.length > 1);
+    if (files.length === 0) return;
+    if (files.length === 1) {
+      pendingExtras.current = [];
+      openFile(files[0], false);
+      return;
+    }
+    openPlaylist(files);
   }
 
   function dismissPrompt() {
@@ -1130,6 +1152,7 @@ export function TrackSessionProvider({ children }: { children: ReactNode }) {
     editorTrackId,
     acceptFiles,
     openFile,
+    openPlaylist,
     openLibraryTrack: (trackToOpen) => {
       void openLibraryTrack(trackToOpen);
     },

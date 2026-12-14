@@ -1,4 +1,5 @@
 import { PUBLISHER } from '../legal/publisher.ts';
+import { LANDING_FAQ } from './landing-faq.ts';
 
 /** The live site answers on www. Apex redirects there. Override with VITE_SITE_URL. */
 export const DEFAULT_ORIGIN = 'https://www.track-tidy.com';
@@ -10,9 +11,9 @@ export const GUIDE_INDEX_TITLE = 'Guides: TrackTidy';
 export const GUIDE_INDEX_DESCRIPTION =
   'Practical guides for cleaning MP3 tags, renaming files, and reading BPM and key. One track at a time, in the browser.';
 
-export const HOME_TITLE = 'TrackTidy — DJ file renamer and MP3 metadata editor';
+export const HOME_TITLE = 'TrackTidy — DJ Music Library Analysis & Organisation';
 export const HOME_DESCRIPTION =
-  'DJ file renamer and MP3 metadata editor. Detect BPM, estimate musical key, and generate MP3 filenames. One track at a time, in your browser.';
+  'Analyse BPM and key, clean track metadata and organise your DJ music collection with TrackTidy.';
 
 export const TOOL_TITLE = 'MP3 metadata editor — TrackTidy';
 export const TOOL_DESCRIPTION =
@@ -124,6 +125,16 @@ export function homeJsonLd(origin = siteOrigin()): Record<string, unknown> {
         url: `${origin}/app`,
         description: TOOL_DESCRIPTION,
         isAccessibleForFree: true,
+      },
+      {
+        '@type': 'FAQPage',
+        '@id': `${origin}/#faq`,
+        url: `${origin}/#faq`,
+        mainEntity: LANDING_FAQ.map((item) => ({
+          '@type': 'Question',
+          name: item.q,
+          acceptedAnswer: { '@type': 'Answer', text: item.a },
+        })),
       },
     ],
   };

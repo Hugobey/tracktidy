@@ -1,10 +1,10 @@
 import { readFileSync } from 'node:fs';
 import { parseBuffer } from 'music-metadata';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { isMp3 } from '../src/lib/mp3.ts';
 import { applyRouteMeta } from '../scripts/prerender-routes.ts';
 import { applyTextCleanup, crateTemplate, fieldChanged, stripPromoText, titleCaseText, tokensFromTemplate } from '../src/lib/crate.ts';
-import { autoCleanFields, FREE_LIBRARY_LIMIT, genreFamily, libraryRoom, libraryStatus, trackMatchesFilter, visibleLibraryStatus } from '../src/lib/library-clean.ts';
+import { artworkLookupKey, artworkSettled, artworkStep, autoCleanFields, duplicateStep, duplicateTrackIds, formatTrackEstimate, FREE_LIBRARY_LIMIT, genreFamily, isLibraryRowLocked, libraryPageTake, libraryStatus, libraryWindow, matchNamesStep, patternReviewFields, trackMatchesFilter, visibleLibraryStatus } from '../src/lib/library-clean.ts';
 import { DEFAULT_LIBRARY_TOKENS, renderLibraryFilename } from '../src/lib/library-name.ts';
 import { zipTracks } from '../src/lib/crate-zip.ts';
 import { handleCheckPro } from '../api/check-pro.js';
@@ -12,17 +12,22 @@ import { emailHasPaid } from '../api/stripe-paid.js';
 import {
   PRO_COPY,
   applyProQuery,
+  armCheckoutReturn,
   checkoutReturnPath,
   claimCheckoutReturn,
+  claimPendingCheckoutReturn,
+  CHECKOUT_PENDING_KEY,
   copyHasDash,
   dismissCheckoutToast,
   dismissNudge,
   isCheckoutSessionId,
   nudgeVisible,
+  libraryLockedNote,
   readProSnapshot,
   recordCompletedProcess,
 } from '../src/lib/pro.ts';
-import { stripePaymentUrl } from '../src/lib/stripe.ts';
+import { stripeHostedUrl, stripePaymentUrl } from '../src/lib/stripe.ts';
+import { createLocalCheckout, proSuccessUrl } from '../api/dev-checkout.js';
 import { INDEXABLE_ROUTES, sitemapXml } from '../src/lib/site.ts';
 import type { TrackFields } from '../src/lib/types.ts';
 
@@ -72,11 +77,11 @@ describe('pro copy', () => {
     expect(PRO_COPY.banner).toBe('Track Tidy Pro unlocked');
     expect(PRO_COPY.library).toBe('Library');
     expect(PRO_COPY.libraryTitle).toBe('Your crate.');
-    expect(PRO_COPY.libraryLimit).toBe('Free Preview holds 5 tracks. Track Tidy Pro unlocks the full crate.');
+    expect(PRO_COPY.libraryLimit).toBe('Free Preview keeps the first 5 tracks clear. Track Tidy Pro unlocks the rest of the crate.');
     expect(PRO_COPY.libraryExport).toBe(
       'Your crate is prepped and ready. Unlock Track Tidy Pro to export your cleaned playlist as a ZIP',
     );
-    expect(PRO_COPY.libraryBrowse).toBe('Or press to browse. Free Preview holds 5 tracks in this browser.');
+    expect(PRO_COPY.libraryBrowse).toBe('Or press to browse. One track or a playlist. Free Preview keeps the first 5 clear.');
     expect(PRO_COPY.crateNudge).toBe('Prepping a whole set? Drop your entire folder to auto-clean tags at once.');
     expect(PRO_COPY.libraryDownload).toBe('Download Crate ZIP');
     expect(PRO_COPY.libraryConfirm).toBe('Confirm?');
@@ -113,6 +118,47 @@ describe('pro copy', () => {
   });
 });
 
+describe('crate artwork and duplicates', () => {
+  it('groups the same artist and title and finishes a cover lookup', () => {
+    const ids = duplicateTrackIds([
+      { id: 'a', artist: 'Dombresky', title: "It's a Party" },
+      { id: 'b', artist: 'dombresky', title: 'its a party' },
+      { id: 'c', artist: 'Bicep', title: 'Glue' },
+      { id: 'd', artist: '', title: '' },
+      { id: 'e', artist: 'Bicep', title: 'Glue', failed: true },
+    ]);
+    expect(ids).toEqual(['a', 'b']);
+    expect(duplicateStep(0, 0, 0)).toEqual({ done: 0, total: 0, state: 'idle', detail: 'Not started' });
+    expect(duplicateStep(0, 2, 4)).toEqual({ done: 2, total: 4, state: 'active', detail: null });
+    expect(duplicateStep(2, 4, 4)).toEqual({ done: 4, total: 4, state: 'warn', detail: '2 tracks' });
+    expect(duplicateStep(0, 4, 4)).toEqual({ done: 4, total: 4, state: 'done', detail: 'None' });
+    const row = { id: 'a', failed: false, skeleton: false, coverUrl: null, artist: 'Bicep', title: 'Glue' };
+    const key = artworkLookupKey('a', 'Bicep', 'Glue');
+    expect(artworkSettled({ ...row, skeleton: true }, new Set())).toBe(false);
+    expect(artworkSettled({ ...row, coverUrl: 'cover' }, new Set())).toBe(true);
+    expect(artworkSettled({ ...row, artist: '' }, new Set())).toBe(true);
+    expect(artworkSettled(row, new Set([key]))).toBe(true);
+    expect(artworkStep({ enabled: false, rows: [row], queued: 0, limit: 1, running: false, finished: new Set() })).toEqual({
+      done: 0,
+      total: 1,
+      state: 'idle',
+      detail: 'Not started',
+    });
+    expect(artworkStep({ enabled: true, rows: [row], queued: 2, limit: 1, running: true, finished: new Set() })).toEqual({
+      done: 0,
+      total: 3,
+      state: 'active',
+      detail: null,
+    });
+    expect(artworkStep({ enabled: true, rows: [row], queued: 0, limit: 1, running: false, finished: new Set([key]) })).toEqual({
+      done: 1,
+      total: 1,
+      state: 'done',
+      detail: 'Done',
+    });
+  });
+});
+
 describe('crate editing', () => {
   it('auto cleans playlist tags and marks incomplete rows for review', () => {
     const cleaned = autoCleanFields({
@@ -130,6 +176,27 @@ describe('crate editing', () => {
     expect(libraryStatus(missing, { ...cleaned, key: '' })).toBe('review');
     expect(visibleLibraryStatus({ fields: missing, cleaned: missing, analysing: true })).toBe('pending');
     expect(libraryStatus({ ...cleaned, genre: 'Techno' }, cleaned)).toBe('edited');
+    const namesOnly = patternReviewFields([
+      { id: 'artist', on: true },
+      { id: 'title', on: true },
+      { id: 'bpm', on: false },
+      { id: 'key', on: false },
+      { id: 'genre', on: false },
+    ]);
+    expect(namesOnly).toEqual(['artist', 'title']);
+    expect(libraryStatus({ ...cleaned, bpm: '', key: '' }, { ...cleaned, bpm: '', key: '' }, namesOnly)).toBe('cleaned');
+    expect(libraryStatus({ ...cleaned, artist: '' }, cleaned, namesOnly)).toBe('review');
+    expect(libraryStatus({ ...cleaned, title: '' }, cleaned, namesOnly)).toBe('review');
+    const withGenre = patternReviewFields([
+      { id: 'artist', on: true },
+      { id: 'title', on: true },
+      { id: 'genre', on: true },
+    ]);
+    expect(libraryStatus({ ...cleaned, genre: '' }, { ...cleaned, genre: '' }, withGenre)).toBe('review');
+    expect(libraryStatus({ ...cleaned, genre: '' }, { ...cleaned, genre: '' }, namesOnly)).toBe('cleaned');
+    expect(matchNamesStep(null, false, 4)).toEqual({ done: 0, total: 4, state: 'idle', detail: 'Not started' });
+    expect(matchNamesStep({ done: 4, total: 4 }, true, 4).state).toBe('active');
+    expect(matchNamesStep({ done: 4, total: 4 }, false, 4)).toEqual({ done: 4, total: 4, state: 'done', detail: 'Done' });
     expect(autoCleanFields({ ...fields, title: 'harbour line (free download)' }).title).toBe('Harbour Line');
     expect(trackMatchesFilter('edited', 'all')).toBe(true);
     expect(trackMatchesFilter('edited', 'cleaned')).toBe(false);
@@ -140,9 +207,31 @@ describe('crate editing', () => {
     expect(genreFamily('Techno')).toBe('techno');
     expect(genreFamily('')).toBe('empty');
     expect(FREE_LIBRARY_LIMIT).toBe(5);
-    expect(libraryRoom(4, false)).toBe(1);
-    expect(libraryRoom(5, false)).toBe(0);
-    expect(libraryRoom(5, true)).toBe(45);
+    expect(isLibraryRowLocked(4, false)).toBe(false);
+    expect(isLibraryRowLocked(5, false)).toBe(true);
+    expect(isLibraryRowLocked(5, true)).toBe(false);
+    expect(libraryLockedNote(1)).toBe('1 more track is waiting in this crate. Free Preview keeps the first 5 clear.');
+    expect(libraryLockedNote(12)).toBe('12 more tracks are waiting in this crate. Free Preview keeps the first 5 clear.');
+    expect(libraryPageTake(0, 150, true)).toBe(40);
+    expect(libraryPageTake(40, 110, true)).toBe(40);
+    expect(libraryPageTake(0, 10, true)).toBe(10);
+    expect(libraryPageTake(80, 0, true)).toBe(0);
+    expect(libraryPageTake(0, 150, false)).toBe(8);
+    expect(libraryPageTake(8, 100, false)).toBe(0);
+    expect(libraryPageTake(5, 100, false)).toBe(3);
+    expect(formatTrackEstimate(0, 5)).toBeNull();
+    expect(formatTrackEstimate(8, 5)).toBe('under a minute left');
+    expect(formatTrackEstimate(313, 5)).toBe('about 26 min left');
+    expect(formatTrackEstimate(100, 50)).toBe('about 1 hr 23 min left');
+    expect(formatTrackEstimate(12, Number.NaN)).toBeNull();
+    const top = libraryWindow(0, 900, 400, 120, 32);
+    expect(top.start).toBe(0);
+    expect(top.end).toBeGreaterThan(0);
+    expect(top.end).toBeLessThan(120);
+    const scrolled = libraryWindow(400 + 32 + 84 * 30, 900, 400, 120, 32);
+    expect(scrolled.start).toBeGreaterThan(0);
+    expect(scrolled.end).toBeGreaterThan(scrolled.start);
+    expect(scrolled.end).toBeLessThanOrEqual(120);
     expect(renderLibraryFilename(DEFAULT_LIBRARY_TOKENS, cleaned)).toBe('Nora Voss - Night Circuit [124 BPM] [8A].mp3');
     expect(
       renderLibraryFilename(
@@ -188,6 +277,47 @@ describe('stripe checkout', () => {
     const stripe = stripePaymentUrl('dj@example.com', 'https://buy.stripe.com/test_example');
     expect(new URL(stripe ?? '').searchParams.get('prefilled_email')).toBe('dj@example.com');
     expect(stripePaymentUrl('dj@example.com', 'http://buy.stripe.com/test_example')).toBeNull();
+    expect(stripeHostedUrl('https://checkout.stripe.com/c/pay/cs_test_abc')).toContain('checkout.stripe.com');
+    expect(stripeHostedUrl('https://buy.stripe.com/test_example')).toContain('buy.stripe.com');
+    expect(stripeHostedUrl('https://evil.example/checkout')).toBeNull();
+    expect(proSuccessUrl('http://localhost:5173')).toBe('http://localhost:5173/pro?pro_success=true');
+    expect(proSuccessUrl('http://127.0.0.1:5173/app')).toBe('http://127.0.0.1:5173/pro?pro_success=true');
+    expect(proSuccessUrl('https://www.track-tidy.com')).toBeNull();
+  });
+
+  it('builds a localhost checkout that returns to the crate', async () => {
+    const calls: string[] = [];
+    const fetchImpl = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      calls.push(`${init?.method ?? 'GET'} ${url} ${typeof init?.body === 'string' ? init.body : ''}`);
+      if (url.includes('/line_items')) {
+        return new Response(JSON.stringify({ data: [{ price: { id: 'price_pro' } }] }), { status: 200 });
+      }
+      if (url.includes('/checkout/sessions')) {
+        return new Response(JSON.stringify({ url: 'https://checkout.stripe.com/c/pay/cs_test_local' }), { status: 200 });
+      }
+      return new Response(
+        JSON.stringify({ data: [{ id: 'plink_test', url: 'https://buy.stripe.com/test_eVqeVe5qMgMa5S0a9j1RC00' }] }),
+        { status: 200 },
+      );
+    }) as typeof fetch;
+    const result = await createLocalCheckout({
+      secret: 'sk_test_example',
+      origin: 'http://localhost:5173',
+      email: 'dj@example.com',
+      paymentLinkUrl: 'https://buy.stripe.com/test_eVqeVe5qMgMa5S0a9j1RC00',
+      fetchImpl,
+    });
+    expect(result.status).toBe(200);
+    expect(result.body.url).toBe('https://checkout.stripe.com/c/pay/cs_test_local');
+    const sessionCall = calls.find((line) => line.includes('/checkout/sessions'));
+    expect(sessionCall).toContain('success_url=http%3A%2F%2Flocalhost%3A5173%2Fpro%3Fpro_success%3Dtrue');
+    expect(sessionCall).toContain('cancel_url=http%3A%2F%2Flocalhost%3A5173%2Fpro');
+    expect(sessionCall).toContain('customer_email=dj%40example.com');
+    expect(await createLocalCheckout({ secret: '', origin: 'http://localhost:5173', fetchImpl })).toMatchObject({ status: 503 });
+    expect(await createLocalCheckout({ secret: 'sk_test_example', origin: 'https://www.track-tidy.com', fetchImpl })).toMatchObject({
+      status: 400,
+    });
   });
 });
 
@@ -215,6 +345,35 @@ describe('pro storage', () => {
     expect(readProSnapshot(local, session).pro).toBe(true);
     expect(readProSnapshot(local, session).banner).toBe(true);
     expect(session.getItem('tt_crate_open')).toBe('1');
+  });
+
+  it('unlocks Pro on the local dev server without storing a flag', () => {
+    const local = memory();
+    const session = memory();
+    vi.stubGlobal('window', { location: { hostname: 'localhost' } });
+    expect(readProSnapshot(local, session).pro).toBe(true);
+    expect(local.getItem('tt_user_pro')).toBeNull();
+    vi.stubGlobal('window', { location: { hostname: 'www.track-tidy.com' } });
+    expect(readProSnapshot(local, session).pro).toBe(false);
+    vi.unstubAllGlobals();
+  });
+
+  it('turns the local crate Pro when Stripe returns to /pro after checkout', () => {
+    const local = memory();
+    const session = memory();
+    expect(claimPendingCheckoutReturn('http://localhost:5173/pro', local, session, 'navigate')).toBe(false);
+    armCheckoutReturn(session);
+    expect(claimPendingCheckoutReturn('http://localhost:5173/pro', local, session, 'back_forward')).toBe(false);
+    expect(local.getItem('tt_user_pro')).toBeNull();
+    expect(session.getItem(CHECKOUT_PENDING_KEY)).toBeTruthy();
+    expect(claimPendingCheckoutReturn('http://localhost:5173/pro', local, session, 'navigate')).toBe(true);
+    expect(readProSnapshot(local, session).pro).toBe(true);
+    expect(readProSnapshot(local, session).banner).toBe(true);
+    expect(session.getItem(CHECKOUT_PENDING_KEY)).toBeNull();
+    expect(claimPendingCheckoutReturn('http://localhost:5173/pro', local, session, 'navigate')).toBe(false);
+    armCheckoutReturn(session);
+    expect(claimPendingCheckoutReturn('https://www.track-tidy.com/pro', local, session, 'navigate')).toBe(false);
+    expect(session.getItem(CHECKOUT_PENDING_KEY)).toBeTruthy();
   });
 
   it('unlocks a checkout return once and keeps the toast armed for a strict remount', () => {

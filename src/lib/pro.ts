@@ -9,6 +9,9 @@ export const CRATE_OPEN_KEY = 'tt_crate_open';
 export const BANNER_KEY = 'tt_pro_banner';
 export const LIBRARY_ENTRY_KEY = 'tt_library_entry';
 export const CHECKOUT_TOAST_KEY = 'tt_checkout_toast';
+/** Set just before leaving for Stripe. The demo Payment Link returns to `/pro` with no query. */
+export const CHECKOUT_PENDING_KEY = 'tt_checkout_pending';
+const CHECKOUT_PENDING_MS = 2 * 60 * 60 * 1000;
 
 /** Session flag for the free multi-track nudge. Never show this string. */
 export const CRATE_MULTI_FLAG = 'crate';
@@ -39,7 +42,7 @@ export const PRO_COPY = {
   upgrade: 'Upgrade to Pro',
   active: 'Track Tidy Pro',
   freePreview: 'Free Preview',
-  freePreviewTip: 'Free Preview holds 5 tracks in this browser.',
+  freePreviewTip: 'Free Preview keeps the first 5 tracks clear.',
   checkoutToast: 'Payment confirmed. Track Tidy Pro Lifetime is unlocked.',
   billing: 'Manage billing',
   signOut: 'Sign out of this browser',
@@ -50,13 +53,15 @@ export const PRO_COPY = {
   libraryDemoNote: 'Demo tracks are already cleaned so you can scan the crate. Drop your own MP3s to add them.',
   libraryEmpty: 'No tracks in this crate yet.',
   libraryDrop: 'Drop a folder or MP3s',
-  libraryBrowse: 'Or press to browse. Free Preview holds 5 tracks in this browser.',
-  libraryLimit: 'Free Preview holds 5 tracks. Track Tidy Pro unlocks the full crate.',
+  libraryBrowse: 'Or press to browse. One track or a playlist. Free Preview keeps the first 5 clear.',
+  libraryLimit: 'Free Preview keeps the first 5 tracks clear. Track Tidy Pro unlocks the rest of the crate.',
   libraryExport: 'Your crate is prepped and ready. Unlock Track Tidy Pro to export your cleaned playlist as a ZIP',
   crateNudge: 'Prepping a whole set? Drop your entire folder to auto-clean tags at once.',
   crateNudgeAction: 'Open Crate Library',
   libraryUndo: 'Undo',
   libraryRedo: 'Redo',
+  libraryMatch: 'Match names',
+  libraryMatching: 'Matching…',
   libraryClean: 'Clean Tags',
   libraryCase: 'Title Case',
   librarySetGenre: 'Set Genre',
@@ -76,8 +81,10 @@ export const PRO_COPY = {
   libraryUnread: 'Demo tracks could not be read. Add your own MP3s instead.',
   libraryAll: 'All Tracks',
   libraryCleaned: 'Cleaned',
+  libraryCleanedHint: 'Unchanged since this file was cleaned.',
   libraryReview: 'Needs Review',
   libraryEdited: 'Edited',
+  libraryEditedHint: 'Changed since this file was cleaned.',
   libraryChecking: 'Checking',
   libraryFailed: 'Analysis did not finish. Open the track to edit the tags.',
   libraryStop: 'Stop analysis',
@@ -100,6 +107,11 @@ export const PRO_COPY = {
 
 export function copyHasDash(value: string): boolean {
   return value.includes('\u2014') || value.includes('\u2013') || value.includes('--');
+}
+
+export function libraryLockedNote(count: number): string {
+  const noun = count === 1 ? 'track is' : 'tracks are';
+  return `${count} more ${noun} waiting in this crate. Free Preview keeps the first 5 clear.`;
 }
 
 function browserStore(kind: 'local' | 'session'): Store | null {
@@ -160,7 +172,7 @@ export function readProSnapshot(
   const licenseKey = local?.getItem(LICENSE_KEY)?.trim() ?? '';
   const flagged = local?.getItem(PRO_FLAG_KEY) === 'true';
   return {
-    pro: flagged,
+    pro: flagged || devLocalPro(),
     email: local?.getItem(EMAIL_KEY)?.trim() ?? '',
     licenseKey,
     instanceId: local?.getItem(INSTANCE_ID_KEY)?.trim() ?? '',
@@ -255,6 +267,86 @@ export function claimCheckoutReturn(
     window.history.replaceState(window.history.state, '', next);
   }
   return { unlocked: true, toast: armedCheckoutToast === sessionId, href: next };
+}
+
+export type CheckoutNavigation = 'navigate' | 'reload' | 'back_forward' | 'prerender' | 'unknown';
+
+export function readNavigationKind(): CheckoutNavigation {
+  try {
+    const entry = performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined;
+    if (entry?.type === 'navigate' || entry?.type === 'reload' || entry?.type === 'back_forward' || entry?.type === 'prerender') {
+      return entry.type;
+    }
+  } catch {
+    /* Older browsers still load the page. The return can be claimed as a fresh visit. */
+  }
+  return 'unknown';
+}
+
+/** Remember that this tab is leaving for Stripe, so a bare return to the local crate can unlock Pro. */
+export function armCheckoutReturn(session: Store | null = browserStore('session')): void {
+  try {
+    session?.setItem(CHECKOUT_PENDING_KEY, String(Date.now()));
+  } catch {
+    /* The paid return can still unlock when the address carries pro_success. */
+  }
+}
+
+function localDemoHost(hostname: string): boolean {
+  return hostname === 'localhost' || hostname === '127.0.0.1' || hostname === '[::1]' || hostname === '::1';
+}
+
+/** The Vite dev server on this machine is Pro. A production build stays on the paid flag. */
+function devLocalPro(): boolean {
+  if (!import.meta.env.DEV || typeof window === 'undefined') return false;
+  return localDemoHost(window.location.hostname);
+}
+
+/**
+ * The demo Payment Link comes back to `http://localhost:5173/pro` and adds nothing.
+ * A fresh load of that crate, after this tab started checkout, is the paid return.
+ * Back from Stripe without paying keeps the flag and stays free.
+ */
+export function claimPendingCheckoutReturn(
+  href = typeof window === 'undefined' ? '' : window.location.href,
+  local: Store | null = browserStore('local'),
+  session: Store | null = browserStore('session'),
+  navigation: CheckoutNavigation = readNavigationKind(),
+): boolean {
+  if (!href || navigation === 'back_forward') return false;
+  let url: URL;
+  try {
+    url = new URL(href);
+  } catch {
+    return false;
+  }
+  if (url.protocol !== 'http:' || !localDemoHost(url.hostname)) return false;
+  const path = url.pathname.replace(/\/+$/, '') || '/';
+  if (path !== '/pro') return false;
+  const raw = session?.getItem(CHECKOUT_PENDING_KEY) ?? '';
+  const started = Number(raw);
+  if (!raw || !Number.isFinite(started) || Date.now() - started > CHECKOUT_PENDING_MS) {
+    if (raw) {
+      try {
+        session?.removeItem(CHECKOUT_PENDING_KEY);
+      } catch {
+        /* An expired flag can linger. It no longer unlocks Pro. */
+      }
+    }
+    return false;
+  }
+  if (navigation !== 'navigate' && navigation !== 'unknown') return false;
+  setProEnabled(true, local);
+  try {
+    session?.setItem(CRATE_OPEN_KEY, '1');
+    session?.setItem(BANNER_KEY, '1');
+    session?.setItem(LIBRARY_ENTRY_KEY, '1');
+    session?.removeItem(CHECKOUT_PENDING_KEY);
+  } catch {
+    /* Pro is already stored. The banner can miss this return. */
+  }
+  notifyProChange();
+  return true;
 }
 
 /** Applies `pro_success` once, then removes it from the address bar. A leftover `demo` query is ignored and removed. */

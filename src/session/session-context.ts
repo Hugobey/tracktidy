@@ -73,6 +73,7 @@ export type TrackSessionValue = {
   editorTrackId: string | null;
   acceptFiles: (list: FileList | File[]) => void;
   openFile: (file: File, extra: boolean) => void;
+  openPlaylist: (files: File[]) => void;
   openLibraryTrack: (track: LibraryEditorTrack) => void;
   returnToLibrary: () => void;
   openCrate: () => void;

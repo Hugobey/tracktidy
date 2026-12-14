@@ -27,8 +27,10 @@ export default function PrivacyPage() {
         Choosing an MP3 reads that file on your device. The page uses the Web Audio API, a local metadata parser, and
         a local tempo detector. Tag edits are written into a new download on your device. The audio is not
         re-encoded. TrackTidy does not upload the file or its filename to a TrackTidy server, and it does not put
-        them in analytics events. The artwork search below is the only time an artist, title, or album is sent off
-        this device. That lookup runs when you open an MP3 that has no artwork, and again if you click Find artwork.
+        them in analytics events. An artist and title leave this device only for a MusicBrainz lookup. Artwork search
+        does that when you open an MP3 that has no artwork, and again if you click Find artwork. Match names does that
+        when you click it in the crate. Match names sends the song title, and the artist name when the filename or
+        the tags contain one. The audio is not sent.
       </p>
       <p>
         WAV, AIFF, FLAC, M4A, and other unsupported files are refused in the browser and are not sent anywhere. There
@@ -64,13 +66,23 @@ export default function PrivacyPage() {
       <h3>Artwork search</h3>
       <p>
         If the MP3 has no artwork, and the artist and title are filled in, the browser looks up a cover without another
-        click. Find artwork does the same lookup when you click it. The request sends the artist and title, and the
+        click. The crate does the same lookup for each loaded track that has no artwork. Find artwork does the same
+        lookup when you click it. The request sends the artist and title, and the
         album and remix name when those fields have text, to the MusicBrainz web service. A chosen or matched cover is
         downloaded from the Cover Art Archive (Internet Archive). The audio file is not sent. TrackTidy does not keep
         the query or the image. You can remove the cover or replace it before you download. The legal basis is that
         you asked for the lookup by opening a file without artwork, or by clicking Find artwork (GDPR Article 6(1)(b)).
         MusicBrainz and the Internet Archive are separate services with their own policies. If nothing reliable
         matches, you can upload a JPEG or PNG from this computer instead. That upload stays in the browser.
+      </p>
+      <h3>Match names</h3>
+      <p>
+        Match names reads the filename and the artist and title tags, removes common YouTube wording, and looks the
+        song up on MusicBrainz. The artist written on the track is the artist MusicBrainz names, and the title is the
+        recording title MusicBrainz returns. A remix, radio edit, extended mix, or live cut stays as parsed when
+        MusicBrainz has no recording under that longer title. The request sends the song title, and the artist name
+        when one was parsed. TrackTidy does not keep the query. The legal basis is that you asked for the lookup by
+        clicking Match names (GDPR Article 6(1)(b)). If MusicBrainz does not answer, the parsed name is still applied.
       </p>
       <h3>Filename template</h3>
       <p>
@@ -108,6 +120,10 @@ export default function PrivacyPage() {
         <li>filename_generated and file_downloaded</li>
         <li>processing_failed, with only a stage such as type, tags, or export</li>
         <li>a page view with the path and page title</li>
+        <li>
+          hero_primary_cta_clicked, hero_secondary_cta_clicked, how_it_works_viewed, before_after_viewed,
+          features_viewed, faq_question_opened, pricing_section_viewed, final_cta_clicked, and product_entry_clicked
+        </li>
       </ul>
       <p>
         Google may also receive technical data such as browser type and a coarse location derived from the IP

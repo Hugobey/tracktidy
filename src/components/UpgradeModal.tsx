@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react';
-import { PRO_COPY } from '../lib/pro.ts';
+import { armCheckoutReturn, PRO_COPY } from '../lib/pro.ts';
+import { stripeHostedUrl } from '../lib/stripe.ts';
 import { usePro } from './pro-context.ts';
 
 function validEmail(value: string): boolean {
@@ -31,6 +32,7 @@ export function UpgradeModal() {
   const [restoreEmail, setRestoreEmail] = useState(pro.email);
   const [note, setNote] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [payBusy, setPayBusy] = useState(false);
 
   const closeUpgrade = pro.closeUpgrade;
   const savedEmail = pro.email;
@@ -42,6 +44,7 @@ export function UpgradeModal() {
     setRestoreEmail(savedEmail);
     setNote(null);
     setBusy(false);
+    setPayBusy(false);
   } else if (!pro.modalOpen && seenOpen) {
     setSeenOpen(false);
   }
@@ -59,6 +62,38 @@ export function UpgradeModal() {
   }, [closeUpgrade, pro.modalOpen]);
 
   if (!pro.modalOpen) return null;
+
+  async function pay() {
+    if (payBusy) return;
+    const paymentLink = import.meta.env.PROD
+      ? 'https://buy.stripe.com/28EcN6f1m53s94cchr1RC01'
+      : 'https://buy.stripe.com/test_eVqeVe5qMgMa5S0a9j1RC00';
+    if (!import.meta.env.DEV) {
+      window.location.assign(paymentLink);
+      return;
+    }
+    setPayBusy(true);
+    setNote(null);
+    let destination = paymentLink;
+    try {
+      const response = await fetch('/api/dev-checkout', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          origin: window.location.origin,
+          email: validEmail(email) ? email.trim() : '',
+          paymentLink,
+        }),
+      });
+      const data: unknown = await response.json().catch(() => null);
+      const url = stripeHostedUrl(data && typeof data === 'object' ? (data as { url?: unknown }).url : null);
+      if (url) destination = url;
+    } catch {
+      /* The test payment link still opens. */
+    }
+    armCheckoutReturn();
+    window.location.assign(destination);
+  }
 
   return (
     <div className="pro-layer" role="presentation" onMouseDown={pro.closeUpgrade}>
@@ -104,20 +139,9 @@ export function UpgradeModal() {
             setNote(error);
           }}
         >
-          <button
-            className="btn btn-primary"
-            type="button"
-            // disabled={!validEmail(email)}
-            onClick={() => {
-              const paymentLink = import.meta.env.PROD
-                ? 'https://buy.stripe.com/28EcN6f1m53s94cchr1RC01' // Live
-                : 'https://buy.stripe.com/test_eVqeVe5qMgMa5S0a9j1RC00';     // Test
-
-              window.location.href = paymentLink;
-            }}
-          >
-  Get Lifetime Access
-</button>
+          <button className="btn btn-primary" type="button" disabled={payBusy} onClick={() => void pay()}>
+            {payBusy ? 'Opening checkout...' : 'Get Lifetime Access'}
+          </button>
         </form>
 
         <form

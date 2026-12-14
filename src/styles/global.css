@@ -295,6 +295,18 @@ p { margin: 0; }
   padding: 28px 22px;
 }
 
+.upload-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 18px;
+}
+
+.drop-well .upload-actions .btn {
+  min-width: 168px;
+}
+
 .hero-demo {
   position: relative;
   z-index: 1;
@@ -794,6 +806,15 @@ p { margin: 0; }
 .footer-links a:hover,
 .footer-links button:hover {
   color: var(--text);
+}
+
+.footer-copy {
+  width: min(1080px, calc(100% - 48px));
+  margin: 28px auto 0;
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0.08em;
 }
 
 .tool { position: relative; min-height: 100vh; }
@@ -2260,6 +2281,49 @@ input:focus {
   .lib-page .genre-option:hover { background: rgba(0, 0, 0, 0.04); }
 }
 
+.upload-layer {
+  position: fixed;
+  z-index: 68;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  overflow: auto;
+  padding: 24px 16px;
+  background: rgba(8, 9, 12, 0.72);
+  backdrop-filter: blur(16px) saturate(1.2);
+}
+
+.upload-modal {
+  width: min(680px, 100%);
+  padding: 14px 18px 22px;
+  border-radius: 28px;
+  background: #12141a;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  box-shadow: var(--shadow);
+}
+
+.upload-modal:focus {
+  outline: none;
+}
+
+.upload-modal-bar {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.upload-close {
+  min-height: 32px;
+  padding: 0 12px;
+}
+
+.upload-modal .hero-drop {
+  width: 100%;
+}
+
+.upload-modal .drop-well {
+  margin-top: 4px;
+}
+
 .pro-layer {
   position: fixed;
   z-index: 70;
@@ -2446,6 +2510,11 @@ input:focus {
   color: var(--text);
   border-color: rgba(57, 120, 246, 0.7);
   background: rgba(57, 120, 246, 0.16);
+}
+
+.crate-pill:disabled {
+  opacity: 0.45;
+  cursor: default;
 }
 
 .crate-scroll { overflow-x: auto; }

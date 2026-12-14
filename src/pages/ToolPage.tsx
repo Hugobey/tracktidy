@@ -1,11 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, Navigate } from 'react-router-dom';
 import { useWorkspace } from '../context/WorkspaceContext.tsx';
 import { ArtworkPanel } from '../components/ArtworkPanel.tsx';
 import { Atmosphere } from '../components/Atmosphere.tsx';
 import { Button } from '../components/Button.tsx';
 import { ErrorBanner } from '../components/ErrorBanner.tsx';
-import { FileDrop } from '../components/FileDrop.tsx';
 import { CrateNudge } from '../components/CrateNudge.tsx';
 import { Logo } from '../components/Logo.tsx';
 import { MetadataEditor } from '../components/MetadataEditor.tsx';
@@ -17,6 +16,7 @@ import { Waveform } from '../components/Waveform.tsx';
 import { useConsent } from '../components/consent-context.ts';
 import { trackEvent } from '../lib/analytics.ts';
 import { CRATE_MULTI_FLAG, PRO_COPY } from '../lib/pro.ts';
+import { filesFromDrop } from '../lib/library-files.ts';
 import { routeMeta } from '../lib/site.ts';
 import { renderFilename, type FilenamePreview } from '../lib/filename.ts';
 import type { TrackFields } from '../lib/types.ts';
@@ -57,11 +57,20 @@ export default function ToolPage() {
       if (dragDepth.current === 0) setDragOver(false);
     };
     const onDrop = (event: DragEvent) => {
-      if (!event.dataTransfer?.files?.length) return;
+      const transfer = event.dataTransfer;
+      if (!transfer || (transfer.files.length === 0 && transfer.items.length === 0)) return;
       event.preventDefault();
       dragDepth.current = 0;
       setDragOver(false);
-      acceptRef.current(event.dataTransfer.files);
+      const fallback = [...transfer.files];
+      void filesFromDrop(transfer)
+        .then((files) => {
+          const chosen = files.length > 0 ? files : fallback;
+          if (chosen.length > 0) acceptRef.current(chosen);
+        })
+        .catch(() => {
+          if (fallback.length > 0) acceptRef.current(fallback);
+        });
     };
     window.addEventListener('dragenter', onDragEnter);
     window.addEventListener('dragover', onDragOver);
@@ -101,6 +110,10 @@ export default function ToolPage() {
       remixFrame: target.remixFrame,
       fallback: target.fallback,
     });
+  }
+
+  if (!track && session.phase !== 'processing') {
+    return <Navigate to="/#upload" replace />;
   }
 
   return (
@@ -251,21 +264,6 @@ export default function ToolPage() {
             </div>
             <ProNudge onTry={session.openCrate} />
           </section>
-        ) : !track ? (
-          <div className="upload-center">
-            <section className="sheet-body editor-empty">
-              <p className="kicker kicker-blue">No track in this tab</p>
-              <h1>Upload an MP3 to edit it.</h1>
-              <p className="lede">
-                Refreshing this page clears the editor. Analyzed tracks stay in your crate library.
-              </p>
-              <FileDrop hot={dragOver} error={session.importError} onFile={session.openFile} />
-              {session.extraNote === CRATE_MULTI_FLAG ? <CrateNudge onOpen={session.openCrate} /> : null}
-              <p className="editor-home">
-                <Link to="/">Back to the homepage</Link>
-              </p>
-            </section>
-          </div>
         ) : null}
       </main>
       <SiteFooter />

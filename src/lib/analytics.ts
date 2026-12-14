@@ -17,6 +17,15 @@ export const ANALYTICS_EVENTS = [
   'pro_license_activated',
   'pro_restored',
   'pro_signed_out',
+  'hero_primary_cta_clicked',
+  'hero_secondary_cta_clicked',
+  'how_it_works_viewed',
+  'before_after_viewed',
+  'features_viewed',
+  'faq_question_opened',
+  'pricing_section_viewed',
+  'final_cta_clicked',
+  'product_entry_clicked',
 ] as const;
 
 export type AnalyticsEvent = (typeof ANALYTICS_EVENTS)[number];

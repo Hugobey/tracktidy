@@ -22,14 +22,67 @@ export type LibraryTrack = {
   fallback: FallbackPayload | null;
 };
 
-export const LIBRARY_LIMIT = 50;
+/** Tracks a free crate can edit. Rows after this stay in the crate, blurred. */
 export const FREE_LIBRARY_LIMIT = 5;
+/** Blurred rows drawn under the lock, then clipped so the rest cannot be scrolled into view. */
+export const FREE_LOCK_PEEK = 3;
+/** How many queued files are read each time the list nears its end. Analysis keeps going through the whole crate. */
+export const LIBRARY_PAGE = 40;
+/** Matches the fixed `.lib-row` height in library.css. */
+export const LIBRARY_ROW_HEIGHT = 84;
+/** Seconds assumed for one track until this crate has a measured pace. */
+export const ANALYSIS_SECONDS_PRIOR = 5;
+
+/** Remaining time from a per-track pace. Nothing left to do returns null. */
+export function formatTrackEstimate(remaining: number, secondsEach: number): string | null {
+  if (remaining <= 0 || !Number.isFinite(secondsEach) || secondsEach <= 0) return null;
+  const seconds = remaining * secondsEach;
+  if (seconds < 50) return 'under a minute left';
+  const minutes = Math.max(1, Math.round(seconds / 60));
+  if (minutes < 60) return `about ${minutes} min left`;
+  const hours = Math.floor(minutes / 60);
+  const rest = minutes % 60;
+  const hourLabel = `${hours} hr`;
+  if (rest === 0) return `about ${hourLabel} left`;
+  return `about ${hourLabel} ${rest} min left`;
+}
+export const LIBRARY_OVERSCAN = 8;
 export const WAVE_BARS = 48;
 
 export type GenreFamily = 'house' | 'techno' | 'dnb' | 'hiphop' | 'breaks' | 'other';
 
-export function libraryRoom(count: number, pro: boolean): number {
-  return Math.max(0, (pro ? LIBRARY_LIMIT : FREE_LIBRARY_LIMIT) - count);
+/** How many queued files to read on this scroll step. Free crates stop once the peek is filled. */
+export function libraryPageTake(shown: number, queued: number, pro: boolean): number {
+  if (queued <= 0 || shown < 0) return 0;
+  const room = pro ? queued : Math.max(0, FREE_LIBRARY_LIMIT + FREE_LOCK_PEEK - shown);
+  if (room <= 0) return 0;
+  return Math.min(LIBRARY_PAGE, room, queued);
+}
+
+/** Visible row slice for a document-scrolled crate. `listTop` is the list's document offset. */
+export function libraryWindow(
+  scrollTop: number,
+  viewport: number,
+  listTop: number,
+  count: number,
+  head = 0,
+): { start: number; end: number } {
+  if (count <= 0) return { start: 0, end: 0 };
+  const rowsTop = listTop + head;
+  const viewEnd = scrollTop + viewport - rowsTop;
+  if (viewEnd <= 0) return { start: 0, end: Math.min(count, LIBRARY_PAGE) };
+  const viewStart = scrollTop - rowsTop;
+  let start = Math.min(count, Math.max(0, Math.floor(viewStart / LIBRARY_ROW_HEIGHT) - LIBRARY_OVERSCAN));
+  let end = Math.min(count, Math.max(start, Math.ceil(viewEnd / LIBRARY_ROW_HEIGHT) + LIBRARY_OVERSCAN));
+  if (start >= count) {
+    end = count;
+    start = Math.max(0, count - LIBRARY_PAGE);
+  }
+  return { start, end };
+}
+
+export function isLibraryRowLocked(index: number, pro: boolean): boolean {
+  return !pro && index >= FREE_LIBRARY_LIMIT;
 }
 
 export function genreFamily(genre: string): GenreFamily | 'empty' {
@@ -43,8 +96,144 @@ export function genreFamily(genre: string): GenreFamily | 'empty' {
   return 'other';
 }
 
-const CORE = ['artist', 'title', 'bpm', 'key'] as const;
 const WATCHED = ['artist', 'title', 'remix', 'album', 'genre', 'bpm', 'key'] as const;
+
+/** Artist and title are always required. BPM, key, and genre count only when that token is in the filename. */
+export type ReviewField = 'artist' | 'title' | 'bpm' | 'key' | 'genre';
+
+const DEFAULT_REVIEW: readonly ReviewField[] = ['artist', 'title', 'bpm', 'key'];
+
+export function patternReviewFields(tokens: readonly { id: string; on: boolean }[]): ReviewField[] {
+  const required: ReviewField[] = ['artist', 'title'];
+  for (const token of tokens) {
+    if (!token.on) continue;
+    if (token.id === 'bpm' || token.id === 'key' || token.id === 'genre') required.push(token.id);
+  }
+  return required;
+}
+
+export type MatchStepState = 'idle' | 'active' | 'done';
+export type CrateStepState = MatchStepState | 'warn';
+
+/** Step 2 is checked only after a match run has finished every track it took. */
+export function matchNamesStep(
+  job: { done: number; total: number } | null,
+  matching: boolean,
+  crateSize: number,
+): { done: number; total: number; state: MatchStepState; detail: 'Not started' | 'Done' | null } {
+  if (!job) {
+    return {
+      done: 0,
+      total: crateSize,
+      state: matching ? 'active' : 'idle',
+      detail: matching ? null : 'Not started',
+    };
+  }
+  if (!matching && job.total > 0 && job.done >= job.total) {
+    return { done: job.done, total: job.total, state: 'done', detail: 'Done' };
+  }
+  return {
+    done: job.done,
+    total: job.total,
+    state: matching ? 'active' : 'idle',
+    detail: null,
+  };
+}
+
+function normTrackName(value: string): string {
+  return value
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/['’]/g, '')
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim();
+}
+
+/** Tracks that share an artist and a title. Empty names and failed rows are left out. */
+export function duplicateTrackIds(
+  tracks: readonly { id: string; artist: string; title: string; failed?: boolean }[],
+): string[] {
+  const groups = new Map<string, string[]>();
+  for (const track of tracks) {
+    if (track.failed) continue;
+    const artist = normTrackName(track.artist);
+    const title = normTrackName(track.title);
+    if (!artist || !title) continue;
+    const key = `${artist}\n${title}`;
+    const list = groups.get(key);
+    if (list) list.push(track.id);
+    else groups.set(key, [track.id]);
+  }
+  const ids: string[] = [];
+  for (const list of groups.values()) {
+    if (list.length > 1) ids.push(...list);
+  }
+  return ids;
+}
+
+/** Duplicate scan is finished once every track in the crate has been read. */
+export function duplicateStep(
+  matches: number,
+  checked: number,
+  total: number,
+): { done: number; total: number; state: CrateStepState; detail: string | null } {
+  if (total <= 0) return { done: 0, total: 0, state: 'idle', detail: 'Not started' };
+  const found = matches > 0 ? (matches === 1 ? '1 track' : `${matches} tracks`) : null;
+  if (checked < total) return { done: checked, total, state: 'active', detail: found };
+  if (matches > 0) return { done: total, total, state: 'warn', detail: found };
+  return { done: total, total, state: 'done', detail: 'None' };
+}
+
+export type ArtworkRow = {
+  id: string;
+  failed: boolean;
+  skeleton: boolean;
+  coverUrl: string | null;
+  artist: string;
+  title: string;
+};
+
+/** One lookup per track id plus the artist and title that were searched. */
+export function artworkLookupKey(id: string, artist: string, title: string): string {
+  return `${id}\n${artist.trim().toLowerCase()}\n${title.trim().toLowerCase()}`;
+}
+
+/** A row needs no further cover lookup. Skeletons stay open until the file is read. */
+export function artworkSettled(row: ArtworkRow, finished: ReadonlySet<string>): boolean {
+  if (row.failed) return true;
+  if (row.skeleton) return false;
+  if (row.coverUrl) return true;
+  if (!row.artist.trim() || !row.title.trim()) return true;
+  return finished.has(artworkLookupKey(row.id, row.artist, row.title));
+}
+
+/**
+ * Cover lookup for the rows this crate will actually read.
+ * `enabled` stays false for the demo crate, which does not call MusicBrainz.
+ */
+export function artworkStep(input: {
+  enabled: boolean;
+  rows: readonly ArtworkRow[];
+  queued: number;
+  limit: number;
+  running: boolean;
+  finished: ReadonlySet<string>;
+}): { done: number; total: number; state: MatchStepState; detail: 'Not started' | 'Done' | null } {
+  const queued = Math.max(0, input.queued);
+  if (!input.enabled) {
+    return { done: 0, total: input.rows.length + queued, state: 'idle', detail: 'Not started' };
+  }
+  const scope = input.rows.slice(0, Math.max(0, input.limit));
+  const total = scope.length + queued;
+  if (total === 0) return { done: 0, total: 0, state: 'idle', detail: 'Not started' };
+  let done = 0;
+  for (const row of scope) {
+    if (artworkSettled(row, input.finished)) done += 1;
+  }
+  if (input.running || done < total) return { done, total, state: 'active', detail: null };
+  return { done, total, state: 'done', detail: 'Done' };
+}
 
 export type LibraryMark = 'cleaned' | 'review' | 'edited' | 'pending';
 export type LibraryFilter = 'all' | 'cleaned' | 'review';
@@ -54,8 +243,13 @@ export function autoCleanFields(fields: TrackFields): TrackFields {
   return applyTextCleanup(applyTextCleanup(fields, 'strip'), 'case');
 }
 
-export function libraryStatus(fields: TrackFields, cleaned: TrackFields): Exclude<LibraryMark, 'pending'> {
-  const missing = CORE.some((key) => !fields[key].trim());
+export function libraryStatus(
+  fields: TrackFields,
+  cleaned: TrackFields,
+  required?: readonly ReviewField[],
+): Exclude<LibraryMark, 'pending'> {
+  const needed = required ?? DEFAULT_REVIEW;
+  const missing = needed.some((key) => !fields[key].trim());
   if (missing) return 'review';
   const edited = WATCHED.some((key) => fields[key].trim() !== cleaned[key].trim());
   return edited ? 'edited' : 'cleaned';
@@ -65,8 +259,11 @@ export function libraryFieldsDiffer(fields: TrackFields, cleaned: TrackFields): 
   return WATCHED.some((key) => fields[key].trim() !== cleaned[key].trim());
 }
 
-export function visibleLibraryStatus(track: { fields: TrackFields; cleaned: TrackFields; analysing: boolean }): LibraryMark {
-  const status = libraryStatus(track.fields, track.cleaned);
+export function visibleLibraryStatus(
+  track: { fields: TrackFields; cleaned: TrackFields; analysing: boolean },
+  required?: readonly ReviewField[],
+): LibraryMark {
+  const status = libraryStatus(track.fields, track.cleaned, required);
   if (track.analysing && status === 'review') return 'pending';
   return status;
 }

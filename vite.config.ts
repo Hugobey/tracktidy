@@ -6,6 +6,7 @@ import remarkMdxFrontmatter from 'remark-mdx-frontmatter';
 import { loadEnv, type Plugin } from 'vite';
 import { defineConfig } from 'vitest/config';
 import { handleCheckPro } from './api/check-pro.js';
+import { createLocalCheckout } from './api/dev-checkout.js';
 import { prerenderDist } from './scripts/prerender-routes.ts';
 
 function guideSource() {
@@ -33,12 +34,62 @@ function guideMdx() {
   };
 }
 
-function stripeDevApi(secret: string): Plugin {
+function readJson(req: import('node:http').IncomingMessage): Promise<Record<string, unknown>> {
+  return new Promise((resolve, reject) => {
+    const chunks: Buffer[] = [];
+    req.on('data', (chunk: Buffer) => chunks.push(chunk));
+    req.on('end', () => {
+      const text = Buffer.concat(chunks).toString('utf8');
+      if (!text) {
+        resolve({});
+        return;
+      }
+      try {
+        const parsed: unknown = JSON.parse(text);
+        resolve(parsed && typeof parsed === 'object' ? (parsed as Record<string, unknown>) : {});
+      } catch (error) {
+        reject(error);
+      }
+    });
+    req.on('error', reject);
+  });
+}
+
+function stripeDevApi(secret: string, paymentLink: string): Plugin {
   return {
     name: 'stripe-dev-api',
     configureServer(server) {
       server.middlewares.use((req, res, next) => {
         const raw = req.url ?? '';
+        if (raw.startsWith('/api/dev-checkout')) {
+          if (req.method !== 'POST') {
+            res.statusCode = 405;
+            res.setHeader('Content-Type', 'application/json');
+            res.end(JSON.stringify({ error: 'Use a POST request.' }));
+            return;
+          }
+          void readJson(req)
+            .then((body) =>
+              createLocalCheckout({
+                secret,
+                origin: typeof body.origin === 'string' ? body.origin : '',
+                email: typeof body.email === 'string' ? body.email : '',
+                paymentLinkUrl: typeof body.paymentLink === 'string' ? body.paymentLink : paymentLink,
+              }),
+            )
+            .then((result) => {
+              res.statusCode = result.status;
+              res.setHeader('Content-Type', 'application/json');
+              res.setHeader('Cache-Control', 'no-store');
+              res.end(JSON.stringify(result.body));
+            })
+            .catch(() => {
+              res.statusCode = 400;
+              res.setHeader('Content-Type', 'application/json');
+              res.end(JSON.stringify({ error: 'The checkout request could not be read.' }));
+            });
+          return;
+        }
         if (!raw.startsWith('/api/check-pro')) {
           next();
           return;
@@ -73,7 +124,7 @@ export default defineConfig(({ mode }) => {
     define: {
       'process.env.NEXT_PUBLIC_STRIPE_PAYMENT_LINK': JSON.stringify(paymentLink),
     },
-    plugins: [guideSource(), guideMdx(), react(), prerenderRoutes(), stripeDevApi(stripeSecret)],
+    plugins: [guideSource(), guideMdx(), react(), prerenderRoutes(), stripeDevApi(stripeSecret, paymentLink)],
     server: {
       port: 5173,
       strictPort: true,

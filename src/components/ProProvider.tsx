@@ -1,7 +1,8 @@
-import { useEffect, useLayoutEffect, useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import {
   claimCheckoutReturn,
+  claimPendingCheckoutReturn,
   clearProLicense,
   dismissCheckoutToast,
   dismissNudge as storeDismiss,
@@ -27,10 +28,15 @@ export function ProProvider({ children }: { children: ReactNode }) {
   const [modalOpen, setModalOpen] = useState(false);
   const [upgradeNote, setUpgradeNote] = useState<string | null>(null);
   const [checkoutToast, setCheckoutToast] = useState(false);
+  const pendingChecked = useRef(false);
 
   useEffect(() => onProChange(() => setRevision((value) => value + 1)), []);
 
   useLayoutEffect(() => {
+    if (!pendingChecked.current) {
+      pendingChecked.current = true;
+      if (claimPendingCheckoutReturn()) setRevision((value) => value + 1);
+    }
     if (window.location.pathname !== '/pro') return;
     const claim = claimCheckoutReturn();
     if (claim.unlocked) {

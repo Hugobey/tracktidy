@@ -3,6 +3,8 @@ import { PUBLISHER } from '../legal/publisher.ts';
 import { Logo } from './Logo.tsx';
 import { useConsent } from './consent-context.ts';
 
+const COPYRIGHT_YEAR = 2026;
+
 export function SiteFooter() {
   const { openSettings } = useConsent();
 
@@ -13,7 +15,7 @@ export function SiteFooter() {
           <Link to="/" className="logo-link" aria-label="TrackTidy, home">
             <Logo />
           </Link>
-          <p>Clean metadata, detect BPM, and rename one MP3 at a time. In the browser. No account.</p>
+          <p>Understand a track, clean the tags, and leave with a name you can find in the booth. In the browser.</p>
           <p>
             <a href={`mailto:${PUBLISHER.hello}`}>{PUBLISHER.hello}</a>
           </p>
@@ -24,6 +26,7 @@ export function SiteFooter() {
           <Link to="/#upload">Clean a track</Link>
           <Link to="/#method">How it works</Link>
           <Link to="/#capabilities">Features</Link>
+          <Link to="/#faq">FAQ</Link>
           <Link to="/guides">Guides</Link>
         </nav>
         <nav className="footer-links" aria-label="Legal">
@@ -37,6 +40,7 @@ export function SiteFooter() {
           </button>
         </nav>
       </div>
+      <p className="footer-copy">© {COPYRIGHT_YEAR} TrackTidy</p>
     </footer>
   );
 }

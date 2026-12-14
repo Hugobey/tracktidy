@@ -1,4 +1,4 @@
-import { useContext, useEffect, useRef, useState } from 'react';
+import { useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { Button } from '../components/Button.tsx';
 import { CrateLibrary } from '../components/CrateLibrary.tsx';
@@ -15,19 +15,32 @@ import { onCrateFiles, takeCrateFiles } from '../lib/crate-files.ts';
 import { zipTracks } from '../lib/crate-zip.ts';
 import { writeTrack } from '../lib/id3.ts';
 import {
+  artworkLookupKey,
+  artworkSettled,
+  artworkStep,
   autoCleanFields,
+  ANALYSIS_SECONDS_PRIOR,
+  duplicateStep,
+  duplicateTrackIds,
+  formatTrackEstimate,
   FREE_LIBRARY_LIMIT,
-  LIBRARY_LIMIT,
+  FREE_LOCK_PEEK,
+  LIBRARY_PAGE,
   libraryFieldsDiffer,
-  libraryRoom,
+  libraryPageTake,
+  matchNamesStep,
+  patternReviewFields,
   trackMatchesFilter,
   visibleLibraryStatus,
   WAVE_BARS,
+  type ArtworkRow,
+  type CrateStepState,
   type LibraryFilter,
   type LibraryTrack,
+  type MatchStepState,
 } from '../lib/library-clean.ts';
 import { DEMO_LIBRARY, LIBRARY_DESCRIPTION, LIBRARY_PATH, LIBRARY_TITLE } from '../lib/library-demo.ts';
-import { filesFromDrop } from '../lib/library-files.ts';
+import { capPlaylist, filesFromDrop, PLAYLIST_LIMIT } from '../lib/library-files.ts';
 import {
   DEFAULT_LIBRARY_TOKENS,
   libraryPatternLabel,
@@ -39,6 +52,9 @@ import {
 import { takeEditorFields } from '../lib/library-link.ts';
 import { loadCrate, packCrate, saveCrate, unpackCrate } from '../lib/library-store.ts';
 import { useWorkspace } from '../context/WorkspaceContext.tsx';
+import { searchArtwork } from '../lib/artwork.ts';
+import { matchSummary, resolveTrackName, type MatchCounts } from '../lib/identify.ts';
+import { stopPreview } from '../lib/preview-audio.ts';
 import { readTrack } from '../lib/metadata.ts';
 import { maxFileBytes, rejectionMessage } from '../lib/mp3.ts';
 import { PRO_COPY } from '../lib/pro.ts';
@@ -47,6 +63,148 @@ import '../styles/library.css';
 import { EMPTY_FIELDS, type TrackFields } from '../lib/types.ts';
 
 type CrateKind = 'demo' | 'files' | 'empty';
+
+function CrateLoading() {
+  return (
+    <div className="lib-loading" role="status" aria-label="Loading your crate">
+      {Array.from({ length: 8 }, (_, index) => (
+        <div className="lib-loading-row" key={index}>
+          <span className="lib-skel lib-skel-box" />
+          <span className="lib-skel lib-skel-chip" />
+          <span className="lib-skel lib-skel-line" />
+          <span className="lib-skel lib-skel-wave" />
+          <span className="lib-skel lib-skel-chip" />
+          <span className="lib-skel lib-skel-chip" />
+          <span className="lib-skel lib-skel-chip lib-skel-wide" />
+          <span className="lib-skel lib-skel-line" />
+          <span className="lib-skel lib-skel-chip" />
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function StepIndex({ done, index }: { done: boolean; index: string }) {
+  return (
+    <span className="lib-step-index" aria-hidden="true">
+      {done ? (
+        <svg viewBox="0 0 12 12">
+          <path d="M2.2 6.2 4.8 8.8 9.8 3.4" />
+        </svg>
+      ) : (
+        index
+      )}
+    </span>
+  );
+}
+
+function CrateStepRow({
+  tone,
+  index,
+  label,
+  done,
+  total,
+  detail,
+  state,
+}: {
+  tone: string;
+  index: string;
+  label: string;
+  done: number;
+  total: number;
+  detail: string | null;
+  state: CrateStepState | MatchStepState;
+}) {
+  const pct = total > 0 ? Math.round((done / total) * 100) : 0;
+  const finished = state === 'done';
+  const text = detail
+    ? `${label}, ${done} of ${total} tracks, ${detail}`
+    : `${label}, ${done} of ${total} tracks`;
+  return (
+    <div className={`lib-step lib-step-${tone} lib-step-${state}`} role="status">
+      <StepIndex done={finished} index={index} />
+      <span className="lib-step-label">{label}</span>
+      <span className="lib-progress-count">
+        {done} of {total}
+      </span>
+      <span className="lib-progress-eta">{detail ?? ''}</span>
+      <span
+        className="lib-progress-track"
+        role="progressbar"
+        aria-valuemin={0}
+        aria-valuemax={Math.max(total, 0)}
+        aria-valuenow={done}
+        aria-label={text}
+      >
+        <span className="lib-progress-fill" style={{ width: `${pct}%` }} />
+      </span>
+    </div>
+  );
+}
+
+function CrateSteps({
+  analyzed,
+  total,
+  estimate,
+  matchJob,
+  matching,
+  art,
+  duplicates,
+}: {
+  analyzed: number;
+  total: number;
+  estimate: string | null;
+  matchJob: { done: number; total: number } | null;
+  matching: boolean;
+  art: { done: number; total: number; state: MatchStepState; detail: 'Not started' | 'Done' | null };
+  duplicates: { done: number; total: number; state: CrateStepState; detail: string | null };
+}) {
+  const analyzeFinished = total > 0 && analyzed >= total;
+  const match = matchNamesStep(matchJob, matching, total);
+  return (
+    <div className="lib-steps">
+      <CrateStepRow
+        tone="analyze"
+        index="1"
+        label="Analyze"
+        done={analyzed}
+        total={total}
+        detail={analyzeFinished ? 'Done' : estimate}
+        state={analyzeFinished ? 'done' : 'active'}
+      />
+      <CrateStepRow
+        tone="match"
+        index="2"
+        label="Match names"
+        done={match.done}
+        total={match.total}
+        detail={match.detail}
+        state={match.state}
+      />
+      <CrateStepRow tone="art" index="3" label="Artwork" done={art.done} total={art.total} detail={art.detail} state={art.state} />
+      <CrateStepRow
+        tone="dup"
+        index="4"
+        label="Duplicates"
+        done={duplicates.done}
+        total={duplicates.total}
+        detail={duplicates.detail}
+        state={duplicates.state}
+      />
+    </div>
+  );
+}
+
+function artworkRow(row: LibraryTrack): ArtworkRow {
+  return {
+    id: row.id,
+    failed: row.failed,
+    skeleton: row.skeleton,
+    coverUrl: row.coverUrl,
+    artist: row.fields.artist,
+    title: row.fields.title,
+  };
+}
 
 function cloneTrack(row: LibraryTrack): LibraryTrack {
   return {
@@ -156,6 +314,11 @@ export default function LibraryPage() {
   const [bpmDraft, setBpmDraft] = useState('');
   const [deleteArmed, setDeleteArmed] = useState(false);
   const [confirmClear, setConfirmClear] = useState(false);
+  const [matching, setMatching] = useState(false);
+  const [matchJob, setMatchJob] = useState<{ done: number; total: number } | null>(null);
+  const [artBusy, setArtBusy] = useState(false);
+  const [artFinished, setArtFinished] = useState<ReadonlySet<string>>(() => new Set());
+  const [queued, setQueued] = useState(0);
   const dragDepth = useRef(0);
   const run = useRef(0);
   const rowsRef = useRef<LibraryTrack[]>(rows);
@@ -174,8 +337,31 @@ export default function LibraryPage() {
   const demoGen = useRef(0);
   const addFilesRef = useRef<(files: File[]) => Promise<void>>(async () => undefined);
   const enrichRef = useRef<(tracks: LibraryTrack[], alive?: () => boolean) => Promise<void>>(async () => undefined);
+  const ensureDrainRef = useRef<() => Promise<void>>(async () => undefined);
+  const scheduleAnalysisRef = useRef<() => void>(() => undefined);
+  const scheduleArtRef = useRef<() => void>(() => undefined);
+  const controlsRef = useRef<HTMLDivElement>(null);
+  const paceRef = useRef<{ done: number; at: number } | null>(null);
+  const [secondsEach, setSecondsEach] = useState(ANALYSIS_SECONDS_PRIOR);
+  const queueRef = useRef<File[]>([]);
+  const wantMore = useRef(false);
+  const draining = useRef(false);
+  const enrichChain = useRef(Promise.resolve());
+  const artChain = useRef(Promise.resolve());
+  const artQueued = useRef(new Set<string>());
+  const artJobs = useRef(0);
+  const artGen = useRef(0);
+  const analyzingIds = useRef(new Set<string>());
+  const visibleKey = useRef('');
+  const skippedRef = useRef(0);
+  const errorNotesRef = useRef<string[]>([]);
+  const addedRef = useRef(0);
+  const matchingRef = useRef(false);
+  const matchGen = useRef(0);
   const undoRef = useRef<() => void>(() => undefined);
   const redoRef = useRef<() => void>(() => undefined);
+
+  useEffect(() => () => stopPreview(), []);
 
   useEffect(() => {
     if (!confirmClear) return undefined;
@@ -453,136 +639,359 @@ export default function LibraryPage() {
     setRows(next);
   }
 
-  async function addFiles(files: File[]) {
-    if (files.length === 0) return;
-    const id = ++run.current;
-    const proNow = proRef.current;
-    const replacing = kindRef.current !== 'files';
-    let shown = replacing ? [] : rowsRef.current.map(cloneTrack);
-    const cap = proNow ? LIBRARY_LIMIT : FREE_LIBRARY_LIMIT;
-    const readyCount = () => shown.filter((row) => !row.skeleton).length;
-    if (!replacing && libraryRoom(shown.length, proNow) <= 0) {
-      if (proNow) setNote(`The crate holds ${LIBRARY_LIMIT} MP3s in this tab.`);
-      else void askUpgrade(PRO_COPY.libraryLimit);
+  function needsAnalysis(row: LibraryTrack): boolean {
+    return Boolean(row.buffer)
+      && !row.bands
+      && !row.failed
+      && !row.skeleton
+      && !failedWaves.current.has(row.id)
+      && !stops.current.has(row.id)
+      && !analyzingIds.current.has(row.id);
+  }
+
+  function scheduleEnrich(tracks: LibraryTrack[], alive: () => boolean): Promise<void> {
+    const fresh = tracks.filter((row) => row.buffer && !analyzingIds.current.has(row.id));
+    if (fresh.length === 0) return Promise.resolve();
+    fresh.forEach((row) => analyzingIds.current.add(row.id));
+    const job = enrichChain.current.then(async () => {
+      try {
+        if (!alive()) return;
+        await enrichRef.current(fresh, alive);
+      } finally {
+        fresh.forEach((row) => analyzingIds.current.delete(row.id));
+      }
+    });
+    enrichChain.current = job.then(
+      () => undefined,
+      () => undefined,
+    );
+    return job;
+  }
+
+  /** Tempo, key, and waveform for every loaded row. A free crate stops at the blurred peek. */
+  function schedulePendingAnalysis() {
+    if (kindRef.current === 'demo') return;
+    const limit = proRef.current ? rowsRef.current.length : FREE_LIBRARY_LIMIT + FREE_LOCK_PEEK;
+    const pending: LibraryTrack[] = [];
+    for (let index = 0; index < rowsRef.current.length && index < limit; index += 1) {
+      const row = rowsRef.current[index];
+      if (row && needsAnalysis(row)) pending.push(row);
+    }
+    if (pending.length === 0) return;
+    const generation = run.current;
+    void scheduleEnrich(pending, () => run.current === generation);
+    const ids = new Set(pending.map((row) => row.id));
+    if (!rowsRef.current.some((row) => ids.has(row.id) && !row.analysing)) return;
+    publishRows(rowsRef.current.map((row) => (ids.has(row.id) ? { ...row, analysing: true } : row)));
+  }
+
+  function rememberArtwork(key: string) {
+    setArtFinished((current) => {
+      if (current.has(key)) return current;
+      const next = new Set(current);
+      next.add(key);
+      return next;
+    });
+  }
+
+  function resetArtwork() {
+    artGen.current += 1;
+    artQueued.current.clear();
+    artJobs.current = 0;
+    setArtBusy(false);
+    setArtFinished(new Set());
+  }
+
+  /** Cover lookup for loaded tracks that have an artist and a title but no picture. */
+  function scheduleArtwork() {
+    if (kindRef.current !== 'files' || !hydratedRef.current) return;
+    const limit = proRef.current
+      ? rowsRef.current.length
+      : Math.min(rowsRef.current.length, FREE_LIBRARY_LIMIT + FREE_LOCK_PEEK);
+    const finished = artFinished;
+    const pending: LibraryTrack[] = [];
+    for (let index = 0; index < limit; index += 1) {
+      const row = rowsRef.current[index];
+      if (!row || row.skeleton || row.failed || artQueued.current.has(row.id)) continue;
+      if (workspaceRef.current.trackById(row.id)?.coverRemoved) {
+        rememberArtwork(artworkLookupKey(row.id, row.fields.artist, row.fields.title));
+        continue;
+      }
+      if (artworkSettled(artworkRow(row), finished)) continue;
+      pending.push(row);
+    }
+    if (pending.length === 0) return;
+    pending.forEach((row) => artQueued.current.add(row.id));
+    const generation = artGen.current;
+    const crateRun = run.current;
+    artJobs.current += 1;
+    setArtBusy(true);
+    const job = artChain.current.then(async () => {
+      const release = (id: string) => artQueued.current.delete(id);
+      for (const track of pending) {
+        if (artGen.current !== generation || run.current !== crateRun) {
+          pending.forEach((item) => release(item.id));
+          return;
+        }
+        const latest = rowsRef.current.find((row) => row.id === track.id) ?? track;
+        const artist = latest.fields.artist.trim();
+        const title = latest.fields.title.trim();
+        if (workspaceRef.current.trackById(latest.id)?.coverRemoved || latest.coverUrl || !artist || !title) {
+          release(track.id);
+          rememberArtwork(artworkLookupKey(latest.id, artist, title));
+          continue;
+        }
+        let url: string | null = null;
+        try {
+          const hits = await searchArtwork({
+            artist,
+            title,
+            album: latest.fields.album,
+            remix: latest.fields.remix,
+          });
+          url = hits[0]?.thumbUrl ?? null;
+        } catch {
+          url = null;
+        }
+        if (artGen.current !== generation || run.current !== crateRun) {
+          pending.forEach((item) => release(item.id));
+          return;
+        }
+        const current = rowsRef.current.find((row) => row.id === track.id) ?? latest;
+        release(track.id);
+        rememberArtwork(artworkLookupKey(track.id, artist, title));
+        const sameName = current.fields.artist.trim() === artist && current.fields.title.trim() === title;
+        if (!url || !sameName || current.coverUrl || workspaceRef.current.trackById(current.id)?.coverRemoved) continue;
+        setRows((rowsNow) =>
+          rowsNow.map((row) => (row.id === current.id && !row.coverUrl ? { ...row, coverUrl: url } : row)),
+        );
+      }
+    });
+    const settled = job.then(
+      () => undefined,
+      () => undefined,
+    );
+    artChain.current = settled;
+    void settled.finally(() => {
+      artJobs.current = Math.max(0, artJobs.current - 1);
+      if (artJobs.current === 0) setArtBusy(false);
+    });
+  }
+
+  function publishNote() {
+    const notes = [...errorNotesRef.current];
+    const skipped = skippedRef.current;
+    if (skipped > 0) {
+      notes.push(
+        `${skipped} ${skipped === 1 ? 'file was not an MP3' : 'files were not MP3s'}, so ${skipped === 1 ? 'it was' : 'they were'} not added.`,
+      );
+    }
+    if (addedRef.current === 0 && queueRef.current.length === 0 && notes.length === 0) {
+      setNote('No MP3s were added.');
       return;
     }
-    const queue = [...files];
-    const notes: string[] = [];
-    let skipped = 0;
-    let hitCap = false;
-    let remembered = false;
-    let added = 0;
-    setReading(true);
-    setNote(null);
-    setFilter('all');
+    setNote(notes.length > 0 ? notes.join(' ') : null);
+  }
 
-    const ensureRemembered = () => {
-      if (remembered) return;
-      remember();
-      workspace.markDirty();
-      remembered = true;
-      if (replacing) {
-        shown = [];
-        kindRef.current = 'files';
-        setKind('files');
-        setSelected(new Set());
-      }
-    };
-
-    while (queue.length > 0) {
-      const room = cap - readyCount();
-      if (room <= 0) {
-        hitCap = true;
-        break;
-      }
-      const batch = queue.splice(0, room);
-      ensureRemembered();
-      const slots = batch.map((file, index) => blankTrack(file.name, index * 30));
-      shown = [...shown, ...slots];
-      publishRows(shown);
-      for (let index = 0; index < slots.length; index += 1) {
-        const slot = slots[index];
-        const file = batch[index];
-        shown = shown.map((row) => ({ ...row, scanning: row.id === slot.id }));
-        publishRows(shown);
-        let result: LibraryTrack | string;
-        try {
-          result = await withTimeout(readLibraryFile(file), 20000, `${file.name} took too long to read.`);
-        } catch (error) {
-          result = error instanceof Error ? error.message : `${file.name} could not be read.`;
-        }
-        if (run.current !== id) {
-          setReading(false);
-          return;
-        }
-        if (stops.current.has(slot.id)) {
-          const stopped = typeof result === 'string'
-            ? failedTrack(file.name, slot.id)
-            : {
-                ...result,
-                id: slot.id,
-                skeleton: false,
-                scanning: false,
-                analysing: false,
-                failed: true,
-                enterDelay: slot.enterDelay,
-              };
-          if (typeof result === 'string') {
-            if (result !== 'skip') notes.push(result);
-          } else added += 1;
-          shown = shown.map((row) => (row.id === slot.id ? stopped : row));
-          publishRows(shown);
-          continue;
-        }
-        if (result === 'skip' || typeof result === 'string') {
-          if (result === 'skip') skipped += 1;
-          else notes.push(result);
-          shown = result === 'skip'
-            ? shown.filter((row) => row.id !== slot.id)
-            : shown.map((row) => (row.id === slot.id ? failedTrack(file.name, slot.id) : row));
-          publishRows(shown);
-          continue;
-        }
-        const live: LibraryTrack = {
-          ...result,
-          id: slot.id,
-          skeleton: false,
-          scanning: true,
-          analysing: true,
-          enterDelay: slot.enterDelay,
-        };
-        shown = shown.map((row) => (row.id === slot.id ? live : { ...row, scanning: false }));
-        publishRows(shown);
-        await enrich([live], () => run.current === id);
-        if (run.current !== id) {
-          setReading(false);
-          return;
-        }
-        shown = rowsRef.current.map((row) => ({ ...row, scanning: false, skeleton: row.id === slot.id ? false : row.skeleton }));
-        publishRows(shown);
-        added += 1;
-      }
-    }
-    if (queue.length > 0) hitCap = true;
-    if (skipped > 0) {
-      notes.push(`${skipped} ${skipped === 1 ? 'file was not an MP3' : 'files were not MP3s'}, so ${skipped === 1 ? 'it was' : 'they were'} not added.`);
-    }
+  function dropQueue() {
+    queueRef.current = [];
+    wantMore.current = false;
+    run.current += 1;
+    setQueued(0);
     setReading(false);
-    if (run.current !== id) return;
-    if (shown.length === 0) {
+  }
+
+  async function ingestBatch(batch: File[], id: number, options?: { analyze?: boolean; note?: boolean }): Promise<boolean> {
+    const analyze = options?.analyze !== false;
+    const announce = options?.note !== false;
+    const slots = batch.map((file, index) => blankTrack(file.name, Math.min(index, 8) * 30));
+    if (run.current !== id) return false;
+    publishRows([...rowsRef.current.map(cloneTrack), ...slots]);
+    for (let index = 0; index < slots.length; index += 1) {
+      const slot = slots[index];
+      const file = batch[index];
+      if (!slot || !file) continue;
+      publishRows(rowsRef.current.map((row) => ({ ...row, scanning: row.id === slot.id })));
+      let result: LibraryTrack | string;
+      try {
+        result = await withTimeout(readLibraryFile(file), 20000, `${file.name} took too long to read.`);
+      } catch (error) {
+        result = error instanceof Error ? error.message : `${file.name} could not be read.`;
+      }
+      if (run.current !== id) return false;
+      if (stops.current.has(slot.id)) {
+        const stopped = typeof result === 'string'
+          ? failedTrack(file.name, slot.id)
+          : {
+              ...result,
+              id: slot.id,
+              skeleton: false,
+              scanning: false,
+              analysing: false,
+              failed: true,
+              enterDelay: slot.enterDelay,
+            };
+        if (typeof result === 'string') {
+          if (result !== 'skip') errorNotesRef.current.push(result);
+        } else addedRef.current += 1;
+        publishRows(rowsRef.current.map((row) => (row.id === slot.id ? stopped : row)));
+        continue;
+      }
+      if (result === 'skip' || typeof result === 'string') {
+        if (result === 'skip') skippedRef.current += 1;
+        else errorNotesRef.current.push(result);
+        publishRows(
+          result === 'skip'
+            ? rowsRef.current.filter((row) => row.id !== slot.id)
+            : rowsRef.current.map((row) => (row.id === slot.id ? failedTrack(file.name, slot.id) : row)),
+        );
+        continue;
+      }
+      const live: LibraryTrack = {
+        ...result,
+        id: slot.id,
+        skeleton: false,
+        scanning: analyze,
+        analysing: analyze,
+        enterDelay: slot.enterDelay,
+      };
+      publishRows(rowsRef.current.map((row) => (row.id === slot.id ? live : { ...row, scanning: false })));
+      if (analyze) {
+        await scheduleEnrich([live], () => run.current === id);
+        if (run.current !== id) return false;
+        publishRows(rowsRef.current.map((row) => ({ ...row, scanning: false, skeleton: row.id === slot.id ? false : row.skeleton })));
+      }
+      addedRef.current += 1;
+    }
+    if (run.current !== id) return false;
+    if (rowsRef.current.length === 0 && queueRef.current.length === 0) {
       kindRef.current = 'empty';
       setKind('empty');
     }
-    if (hitCap && proNow) notes.push(`The crate holds ${LIBRARY_LIMIT} MP3s in this tab. The rest were not added.`);
-    if (added === 0 && !hitCap) setNote(notes[0] ?? 'No MP3s were added.');
-    else if (notes.length > 0) setNote(notes.join(' '));
-    else setNote(null);
-    if (hitCap && !proNow) void askUpgrade(PRO_COPY.libraryLimit);
+    if (announce) publishNote();
+    return true;
+  }
+
+  /** Read every file still waiting behind the 40-track page, without waiting for tempo analysis. */
+  async function readRemainingQueue(): Promise<boolean> {
+    wantMore.current = false;
+    const id = run.current;
+    while (draining.current && run.current === id) {
+      await new Promise((resolve) => window.setTimeout(resolve, 40));
+    }
+    if (run.current !== id) return false;
+    const total = rowsRef.current.length + queueRef.current.length;
+    while (run.current === id && queueRef.current.length > 0) {
+      const done = total - queueRef.current.length;
+      setNote(`Reading tracks, ${done} of ${total}.`);
+      const batch = queueRef.current.splice(0, LIBRARY_PAGE);
+      setQueued(queueRef.current.length);
+      const ok = await ingestBatch(batch, id, { analyze: false, note: false });
+      if (!ok) return false;
+    }
+    const finished = run.current === id;
+    if (finished) schedulePendingAnalysis();
+    return finished;
+  }
+
+  async function ensureDrain() {
+    if (draining.current) return;
+    draining.current = true;
+    const id = run.current;
+    setReading(true);
+    try {
+      let guard = 0;
+      while (run.current === id && wantMore.current && guard < 10000) {
+        guard += 1;
+        const room = Math.max(0, PLAYLIST_LIMIT - rowsRef.current.length);
+        const take = Math.min(libraryPageTake(rowsRef.current.length, queueRef.current.length, proRef.current), room);
+        if (take <= 0) {
+          wantMore.current = false;
+          break;
+        }
+        wantMore.current = false;
+        const before = rowsRef.current.length;
+        const batch = queueRef.current.splice(0, take);
+        setQueued(queueRef.current.length);
+        const keepGoing = await ingestBatch(batch, id, { analyze: false, note: false });
+        if (!keepGoing) return;
+        const roomLeft = libraryPageTake(rowsRef.current.length, queueRef.current.length, proRef.current);
+        const fillPeek = !proRef.current && rowsRef.current.length < FREE_LIBRARY_LIMIT + FREE_LOCK_PEEK;
+        const underCap = rowsRef.current.length < PLAYLIST_LIMIT;
+        if (roomLeft > 0 && underCap && (proRef.current || rowsRef.current.length === before || fillPeek)) wantMore.current = true;
+      }
+    } finally {
+      draining.current = false;
+      if (wantMore.current && libraryPageTake(rowsRef.current.length, queueRef.current.length, proRef.current) > 0) {
+        void ensureDrain();
+      } else if (run.current === id) {
+        publishNote();
+        setReading(false);
+        schedulePendingAnalysis();
+      }
+    }
+  }
+
+  function onLoadMore() {
+    if (libraryPageTake(rowsRef.current.length, queueRef.current.length, proRef.current) <= 0) return;
+    wantMore.current = true;
+    void ensureDrain();
+  }
+
+  function onVisibleIds(ids: string[]) {
+    if (draining.current || ids.length === 0) return;
+    const key = ids.join('\n');
+    if (key === visibleKey.current) return;
+    visibleKey.current = key;
+    schedulePendingAnalysis();
+  }
+
+  async function addFiles(files: File[]) {
+    if (files.length === 0) return;
+    const replacing = kindRef.current !== 'files';
+    const already = replacing ? 0 : rowsRef.current.length + queueRef.current.length;
+    const { accepted, omitted } = capPlaylist(files, already);
+    if (accepted.length === 0) {
+      if (omitted > 0) {
+        setNote(`A playlist holds ${PLAYLIST_LIMIT} tracks. ${omitted} ${omitted === 1 ? 'file was' : 'files were'} left out.`);
+      }
+      return;
+    }
+    run.current += 1;
+    remember();
+    workspace.markDirty();
+    skippedRef.current = 0;
+    errorNotesRef.current = [];
+    addedRef.current = 0;
+    if (omitted > 0) {
+      errorNotesRef.current.push(
+        `A playlist holds ${PLAYLIST_LIMIT} tracks. ${omitted} ${omitted === 1 ? 'file was' : 'files were'} left out.`,
+      );
+    }
+    if (replacing) {
+      stopPreview();
+      queueRef.current = [];
+      kindRef.current = 'files';
+      setKind('files');
+      setSelected(new Set());
+      setMatchJob(null);
+      resetArtwork();
+      rowsRef.current = [];
+    }
+    queueRef.current.push(...accepted);
+    setQueued(queueRef.current.length);
+    setNote(null);
+    setFilter('all');
+    wantMore.current = true;
+    await ensureDrain();
   }
 
   useEffect(() => {
     addFilesRef.current = addFiles;
     enrichRef.current = enrich;
+    ensureDrainRef.current = ensureDrain;
+    scheduleAnalysisRef.current = schedulePendingAnalysis;
+    scheduleArtRef.current = scheduleArtwork;
     undoRef.current = undo;
     redoRef.current = redo;
   });
@@ -643,11 +1052,27 @@ export default function LibraryPage() {
 
   useEffect(() => {
     if (!hydrated || kind === 'demo') return undefined;
-    const pending = rowsRef.current.filter((row) => row.buffer && !row.bands && !row.failed && !failedWaves.current.has(row.id));
-    if (pending.length === 0) return undefined;
-    void enrichRef.current(pending);
+    if (draining.current) return undefined;
+    scheduleAnalysisRef.current();
     return undefined;
   }, [hydrated, kind]);
+
+  useEffect(() => {
+    if (!hydrated || kind !== 'files') return undefined;
+    scheduleArtRef.current();
+    return undefined;
+  }, [hydrated, kind, rows, queued]);
+
+  useEffect(() => {
+    if (!hydrated || !pro.pro) return undefined;
+    if (libraryPageTake(rowsRef.current.length, queueRef.current.length, true) <= 0) {
+      scheduleAnalysisRef.current();
+      return undefined;
+    }
+    wantMore.current = true;
+    void ensureDrainRef.current();
+    return undefined;
+  }, [hydrated, pro.pro]);
 
   useEffect(() => {
     const retryWaves = () => {
@@ -685,9 +1110,15 @@ export default function LibraryPage() {
     };
   }, []);
 
+  function rowLocked(id: string): boolean {
+    if (proRef.current) return false;
+    const index = rowsRef.current.findIndex((row) => row.id === id);
+    return index >= FREE_LIBRARY_LIMIT;
+  }
+
   function patch(id: string, key: keyof TrackFields, value: string) {
     const row = rowsRef.current.find((item) => item.id === id);
-    if (!row || row.fields[key] === value) return;
+    if (!row || rowLocked(id) || row.fields[key] === value) return;
     const view = workspace.updateTrack(id, { [key]: value });
     if (view) rowsRef.current = view;
   }
@@ -698,6 +1129,8 @@ export default function LibraryPage() {
   }
 
   function removeRow(id: string) {
+    if (rowLocked(id)) return;
+    stopPreview(id);
     remember();
     const next = rowsRef.current.filter((row) => row.id !== id);
     rowsRef.current = next;
@@ -715,6 +1148,7 @@ export default function LibraryPage() {
   }
 
   function toggleRow(id: string) {
+    if (rowLocked(id)) return;
     setSelected((current) => {
       const copy = new Set(current);
       if (copy.has(id)) copy.delete(id);
@@ -724,7 +1158,7 @@ export default function LibraryPage() {
   }
 
   function toggleAll() {
-    const visible = rows.filter((row) => trackMatchesFilter(visibleLibraryStatus(row), filter));
+    const visible = rows.filter((row) => trackMatchesFilter(visibleLibraryStatus(row, patternReviewFields(tokens)), filter) && !rowLocked(row.id));
     const ids = visible.map((row) => row.id);
     const allOn = ids.length > 0 && ids.every((id) => selected.has(id));
     setSelected((current) => {
@@ -740,7 +1174,7 @@ export default function LibraryPage() {
     if (ids.size === 0) return;
     const edits: { id: string; patch: Partial<TrackFields> }[] = [];
     for (const row of rowsRef.current) {
-      if (!ids.has(row.id)) continue;
+      if (!ids.has(row.id) || rowLocked(row.id)) continue;
       const updated = update(row);
       if (JSON.stringify(updated.fields) === JSON.stringify(row.fields)) continue;
       edits.push({ id: row.id, patch: updated.fields });
@@ -753,7 +1187,7 @@ export default function LibraryPage() {
     const ids = selectedRef.current;
     const useAll = ids.size === 0;
     const edits = rowsRef.current
-      .filter((row) => !row.skeleton && (useAll || ids.has(row.id)) && row.fields.genre !== value)
+      .filter((row) => !row.skeleton && !rowLocked(row.id) && (useAll || ids.has(row.id)) && row.fields.genre !== value)
       .map((row) => ({ id: row.id, patch: { genre: value } }));
     const view = workspace.updateTracks(edits);
     if (view) rowsRef.current = view;
@@ -761,12 +1195,16 @@ export default function LibraryPage() {
 
   function resetRow(id: string) {
     const row = rowsRef.current.find((item) => item.id === id);
-    if (!row || row.skeleton || !libraryFieldsDiffer(row.fields, row.cleaned)) return;
+    if (!row || row.skeleton || rowLocked(id) || !libraryFieldsDiffer(row.fields, row.cleaned)) return;
     const view = workspace.updateTrack(id, { ...row.cleaned });
     if (view) rowsRef.current = view;
   }
 
   async function editRow(id: string) {
+    if (rowLocked(id)) {
+      void askUpgrade(PRO_COPY.libraryLimit);
+      return;
+    }
     const row = rowsRef.current.find((item) => item.id === id);
     if (!row || row.skeleton) return;
     if (!row.buffer) {
@@ -796,14 +1234,82 @@ export default function LibraryPage() {
     mapSelected((row) => ({ ...row, fields: { ...row.fields, bpm: value } }));
   }
 
+  async function matchNames() {
+    if (matchingRef.current) return;
+    const selectedIds = new Set(selectedRef.current);
+    const openLoaded = rowsRef.current.filter((row) => !row.skeleton && !rowLocked(row.id));
+    const selectedEntirePage =
+      selectedIds.size > 0 && openLoaded.length > 0 && openLoaded.every((row) => selectedIds.has(row.id));
+    const useAll = selectedIds.size === 0 || selectedEntirePage;
+    const gen = matchGen.current + 1;
+    matchGen.current = gen;
+    matchingRef.current = true;
+    setMatching(true);
+    const counts: MatchCounts = { matched: 0, confirmed: 0, unsplit: 0, unchanged: 0, lookupFailed: false };
+    const edits: { id: string; patch: { artist?: string; title?: string; album?: string } }[] = [];
+    try {
+      if (useAll && proRef.current && queueRef.current.length > 0) {
+        const loaded = await readRemainingQueue();
+        if (!loaded || matchGen.current !== gen) return;
+      }
+      schedulePendingAnalysis();
+      const targets = rowsRef.current.filter(
+        (row) => !row.skeleton && !rowLocked(row.id) && (useAll || selectedIds.has(row.id)),
+      );
+      if (targets.length === 0) {
+        setNote(PRO_COPY.libraryLimit);
+        return;
+      }
+      setMatchJob({ done: 0, total: targets.length });
+      setNote(null);
+      for (let index = 0; index < targets.length; index += 1) {
+        if (matchGen.current !== gen) return;
+        const row = targets[index];
+        const decision = await resolveTrackName({
+          sourceName: row.sourceName,
+          artist: row.fields.artist,
+          title: row.fields.title,
+          album: row.fields.album,
+        });
+        if (decision.lookupFailed) counts.lookupFailed = true;
+        if (decision.outcome === 'unsplit') counts.unsplit += 1;
+        else if (decision.outcome === 'unchanged') counts.unchanged += 1;
+        else {
+          counts.matched += 1;
+          if (decision.outcome === 'confirmed') counts.confirmed += 1;
+          const patch: { artist?: string; title?: string; album?: string } = {};
+          if (decision.artist !== row.fields.artist) patch.artist = decision.artist;
+          if (decision.title !== row.fields.title) patch.title = decision.title;
+          if (decision.album && !row.fields.album.trim()) patch.album = decision.album;
+          if (patch.artist || patch.title || patch.album) edits.push({ id: row.id, patch });
+        }
+        setMatchJob({ done: index + 1, total: targets.length });
+      }
+      if (matchGen.current !== gen) return;
+      const live = new Set(rowsRef.current.map((row) => row.id));
+      const still = edits.filter((edit) => live.has(edit.id));
+      if (still.length > 0) {
+        const view = workspaceRef.current.updateTracks(still);
+        if (view) rowsRef.current = view;
+      }
+      setNote(matchSummary(counts));
+    } finally {
+      if (matchGen.current === gen) {
+        matchingRef.current = false;
+        setMatching(false);
+      }
+    }
+  }
+
   function armDelete() {
     if (deleteArmed) {
       if (deleteTimer.current !== null) window.clearTimeout(deleteTimer.current);
       setDeleteArmed(false);
       const ids = selectedRef.current;
       if (ids.size === 0) return;
+      ids.forEach((id) => stopPreview(id));
       remember();
-      const next = rowsRef.current.filter((row) => !ids.has(row.id));
+      const next = rowsRef.current.filter((row) => rowLocked(row.id) || !ids.has(row.id));
       rowsRef.current = next;
       setRows(next);
       setSelected(new Set());
@@ -818,6 +1324,9 @@ export default function LibraryPage() {
   }
 
   function loadDemo() {
+    stopPreview();
+    resetArtwork();
+    dropQueue();
     const next = workspace.loadDemo();
     kindRef.current = 'demo';
     rowsRef.current = next;
@@ -833,7 +1342,7 @@ export default function LibraryPage() {
       row.id === id ? { ...row, skeleton: false, scanning: false, analysing: false, failed: true } : row,
     );
     publishRows(next);
-    if (!next.some((row) => row.skeleton || row.scanning || row.analysing)) setReading(false);
+    if (!draining.current && !next.some((row) => row.skeleton || row.scanning || row.analysing)) setReading(false);
   }
 
   function clearCrate() {
@@ -842,7 +1351,14 @@ export default function LibraryPage() {
   }
 
   function commitClear() {
+    stopPreview();
+    matchGen.current += 1;
+    matchingRef.current = false;
+    setMatching(false);
     setConfirmClear(false);
+    setMatchJob(null);
+    resetArtwork();
+    dropQueue();
     if (rowsRef.current.length === 0 && kindRef.current === 'empty') return;
     remember();
     kindRef.current = 'empty';
@@ -900,14 +1416,76 @@ export default function LibraryPage() {
     }
   }
 
-  const visible = rows.filter((row) => trackMatchesFilter(visibleLibraryStatus(row), filter));
+  const visible = rows.filter((row) => trackMatchesFilter(visibleLibraryStatus(row, patternReviewFields(tokens)), filter));
+  const lockedIds = new Set(pro.pro ? [] : rows.slice(FREE_LIBRARY_LIMIT).map((row) => row.id));
+  const totalTracks = rows.length + queued;
+  const processedTracks = rows.filter((row) => {
+    if (row.skeleton || row.scanning || row.analysing) return false;
+    if (row.failed || !row.buffer) return true;
+    return Boolean(row.bands);
+  }).length;
   const counts = {
-    all: rows.length,
-    cleaned: rows.filter((row) => visibleLibraryStatus(row) === 'cleaned').length,
-    review: rows.filter((row) => trackMatchesFilter(visibleLibraryStatus(row), 'review')).length,
+    all: totalTracks,
+    cleaned: rows.filter((row) => visibleLibraryStatus(row, patternReviewFields(tokens)) === 'cleaned').length,
+    review: rows.filter((row) => trackMatchesFilter(visibleLibraryStatus(row, patternReviewFields(tokens)), 'review')).length,
   };
-  const showTools = rows.length > 0 || undoCount > 0;
+  const needsFix = rows.some((row) => !row.failed && visibleLibraryStatus(row, patternReviewFields(tokens)) === 'review');
+  const showTools = hydrated && (rows.length > 0 || undoCount > 0);
   const selectedCount = selected.size;
+  const remainingTracks = Math.max(0, totalTracks - processedTracks);
+  const estimate = hydrated && remainingTracks > 0 ? formatTrackEstimate(remainingTracks, secondsEach) : null;
+  const namedRows = rows.filter((row) => !row.skeleton);
+  const duplicateIds = new Set(
+    duplicateTrackIds(
+      namedRows.map((row) => ({
+        id: row.id,
+        artist: row.fields.artist,
+        title: row.fields.title,
+        failed: row.failed,
+      })),
+    ),
+  );
+  const duplicates = duplicateStep(duplicateIds.size, namedRows.length, totalTracks);
+  const artLimit = pro.pro ? rows.length : Math.min(rows.length, FREE_LIBRARY_LIMIT + FREE_LOCK_PEEK);
+  const art = artworkStep({
+    enabled: hydrated && kind === 'files',
+    rows: rows.map(artworkRow),
+    queued: hydrated && kind === 'files' && pro.pro ? queued : 0,
+    limit: artLimit,
+    running: artBusy,
+    finished: artFinished,
+  });
+
+  useEffect(() => {
+    if (!hydrated || totalTracks === 0) {
+      paceRef.current = null;
+      return;
+    }
+    const now = performance.now();
+    const previous = paceRef.current;
+    paceRef.current = { done: processedTracks, at: now };
+    if (!previous || processedTracks <= previous.done) return;
+    const sample = (now - previous.at) / (processedTracks - previous.done) / 1000;
+    if (sample < 0.3 || sample > 40) return;
+    setSecondsEach((current) => (current === ANALYSIS_SECONDS_PRIOR ? sample : current * 0.65 + sample * 0.35));
+  }, [hydrated, processedTracks, totalTracks]);
+
+  useLayoutEffect(() => {
+    const controls = controlsRef.current;
+    const page = controls?.closest('.lib-page');
+    const bar = page?.querySelector('.appbar');
+    if (!controls || !page) return undefined;
+    const apply = () => {
+      const barHeight = Math.round(bar?.getBoundingClientRect().height ?? 76);
+      page.style.setProperty('--lib-controls-top', `${barHeight}px`);
+      page.style.setProperty('--lib-stick', `${barHeight + controls.offsetHeight}px`);
+    };
+    apply();
+    const observer = new ResizeObserver(apply);
+    observer.observe(controls);
+    if (bar) observer.observe(bar);
+    return () => observer.disconnect();
+  }, [hydrated, estimate, note, reading]);
 
   return (
     <div className={dragOver ? 'tool lib-page drag-active' : 'tool lib-page'}>
@@ -930,7 +1508,7 @@ export default function LibraryPage() {
           <Button
             variant="primary"
             title={pro.pro ? PRO_COPY.active : PRO_COPY.freePreviewTip}
-            disabled={rows.length === 0 || reading || zipping}
+            disabled={!hydrated || rows.length === 0 || zipping}
             onClick={() => void downloadZip()}
           >
             {zipping ? 'Preparing…' : PRO_COPY.libraryDownload}
@@ -946,6 +1524,73 @@ export default function LibraryPage() {
             <h1>{PRO_COPY.libraryTitle}</h1>
             <p className="lede">{PRO_COPY.libraryBody}</p>
           </div>
+          <div className="lib-controls" ref={controlsRef}>
+            {hydrated && totalTracks > 0 ? (
+              <CrateSteps
+                analyzed={processedTracks}
+                total={totalTracks}
+                estimate={estimate}
+                matchJob={matchJob}
+                matching={matching}
+                art={art}
+                duplicates={duplicates}
+              />
+            ) : null}
+            {!hydrated ? (
+              <p className="lib-progress" role="status">
+                Loading your crate
+              </p>
+            ) : null}
+            <div className="lib-foot">
+              <label className="btn btn-secondary crate-add">
+                {reading ? 'Reading…' : PRO_COPY.libraryAdd}
+                <input
+                  ref={fileRef}
+                  type="file"
+                  accept=".mp3,audio/mpeg"
+                  multiple
+                  disabled={reading || !hydrated}
+                  onChange={(event) => {
+                    const list = event.target.files;
+                    if (!list || list.length === 0) return;
+                    const files = [...list];
+                    event.target.value = '';
+                    void addFiles(files);
+                  }}
+                />
+              </label>
+              <label className="btn btn-secondary crate-add">
+                {PRO_COPY.libraryFolder}
+                <input
+                  type="file"
+                  multiple
+                  disabled={reading || !hydrated}
+                  ref={(node) => {
+                    node?.setAttribute('webkitdirectory', '');
+                    node?.setAttribute('directory', '');
+                  }}
+                  onChange={(event) => {
+                    const list = event.target.files;
+                    if (!list || list.length === 0) return;
+                    const files = [...list];
+                    event.target.value = '';
+                    void addFiles(files);
+                  }}
+                />
+              </label>
+              <button className="btn btn-secondary" type="button" disabled={!hydrated} onClick={loadDemo}>
+                {PRO_COPY.libraryLoad}
+              </button>
+              <button className="btn btn-quiet" type="button" disabled={!hydrated} onClick={clearCrate}>
+                {PRO_COPY.libraryClear}
+              </button>
+            </div>
+          </div>
+          <div className="lib-below">
+            {reading ? <p className="pro-note">Cleaning tracks.</p> : null}
+            {note ? <p className="pro-note">{note}</p> : null}
+            <p className="hint">{PRO_COPY.libraryStay}</p>
+          </div>
           {showTools ? (
             <div className="lib-tools">
               <div className="lib-toolbar">
@@ -957,13 +1602,27 @@ export default function LibraryPage() {
                       ['review', PRO_COPY.libraryReview, counts.review],
                     ] as const
                   ).map(([id, label, count]) => (
-                    <button key={id} type="button" className="lib-filter" aria-pressed={filter === id} onClick={() => setFilter(id)}>
+                    <button
+                      key={id}
+                      type="button"
+                      className={id === 'review' && needsFix ? 'lib-filter lib-filter-review' : 'lib-filter'}
+                      aria-pressed={filter === id}
+                      onClick={() => setFilter(id)}
+                    >
                       {label}
                       <span>{count}</span>
                     </button>
                   ))}
                 </div>
                 <div className="lib-history">
+                  <button
+                    type="button"
+                    className="lib-filter lib-match"
+                    disabled={matching || reading || rows.length === 0}
+                    onClick={() => void matchNames()}
+                  >
+                    {matching ? PRO_COPY.libraryMatching : PRO_COPY.libraryMatch}
+                  </button>
                   <button type="button" className="lib-history-btn" aria-label={PRO_COPY.libraryUndo} disabled={undoCount === 0} onClick={undo}>
                     <svg viewBox="0 0 16 16" aria-hidden="true">
                       <path d="M6.2 4.1 3.2 7.1l3 3" />
@@ -1001,7 +1660,7 @@ export default function LibraryPage() {
               </div>
             </div>
           ) : null}
-          {rows.length === 0 ? (
+          {hydrated && rows.length === 0 ? (
             <div
               className={dragOver ? 'drop-well drop-hot' : 'drop-well'}
               role="button"
@@ -1017,9 +1676,9 @@ export default function LibraryPage() {
               <p className="drop-copy">{PRO_COPY.libraryBrowse}</p>
             </div>
           ) : null}
-          {kind === 'demo' && rows.length > 0 ? <p className="pro-note">{PRO_COPY.libraryDemoNote}</p> : null}
-          {reading ? <p className="pro-note">Cleaning tracks.</p> : null}
-          {rows.length > 0 ? (
+          {hydrated && kind === 'demo' && rows.length > 0 ? <p className="pro-note">{PRO_COPY.libraryDemoNote}</p> : null}
+          {!hydrated ? <CrateLoading /> : null}
+          {hydrated && rows.length > 0 ? (
             <CrateLibrary
               rows={visible}
               selected={selected}
@@ -1042,55 +1701,19 @@ export default function LibraryPage() {
               onApplyBpm={applyBpm}
               onClean={() => mapSelected((row) => ({ ...row, fields: applyTextCleanup(row.fields, 'strip') }))}
               onCase={() => mapSelected((row) => ({ ...row, fields: applyTextCleanup(row.fields, 'case') }))}
+              onMatch={() => void matchNames()}
+              matching={matching}
               onDelete={armDelete}
+              lockedIds={lockedIds}
+              onUnlock={() => pro.openUpgrade(PRO_COPY.libraryLimit)}
+              queued={queued}
+              hasMore={libraryPageTake(rows.length, queued, pro.pro) > 0}
+              onLoadMore={onLoadMore}
+              onVisibleIds={onVisibleIds}
+              reviewFields={patternReviewFields(tokens)}
+              duplicateIds={duplicateIds}
             />
           ) : null}
-          <div className="lib-foot">
-            <label className="btn btn-secondary crate-add">
-              {reading ? 'Reading…' : PRO_COPY.libraryAdd}
-              <input
-                ref={fileRef}
-                type="file"
-                accept=".mp3,audio/mpeg"
-                multiple
-                disabled={reading}
-                onChange={(event) => {
-                  const list = event.target.files;
-                  if (!list || list.length === 0) return;
-                  const files = [...list];
-                  event.target.value = '';
-                  void addFiles(files);
-                }}
-              />
-            </label>
-            <label className="btn btn-secondary crate-add">
-              {PRO_COPY.libraryFolder}
-              <input
-                type="file"
-                multiple
-                disabled={reading}
-                ref={(node) => {
-                  node?.setAttribute('webkitdirectory', '');
-                  node?.setAttribute('directory', '');
-                }}
-                onChange={(event) => {
-                  const list = event.target.files;
-                  if (!list || list.length === 0) return;
-                  const files = [...list];
-                  event.target.value = '';
-                  void addFiles(files);
-                }}
-              />
-            </label>
-            <button className="btn btn-secondary" type="button" onClick={loadDemo}>
-              {PRO_COPY.libraryLoad}
-            </button>
-            <button className="btn btn-quiet" type="button" onClick={clearCrate}>
-              {PRO_COPY.libraryClear}
-            </button>
-          </div>
-          {note ? <p className="pro-note">{note}</p> : null}
-          <p className="hint">{PRO_COPY.libraryStay}</p>
         </section>
       </main>
       {confirmClear ? (

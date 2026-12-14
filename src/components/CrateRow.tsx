@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { GenreSelector } from './GenreSelector.tsx';
-import { libraryFieldsDiffer, visibleLibraryStatus, type LibraryMark, type WaveBand } from '../lib/library-clean.ts';
+import { libraryFieldsDiffer, visibleLibraryStatus, type LibraryMark, type ReviewField, type WaveBand } from '../lib/library-clean.ts';
+import { isPreviewPlaying, subscribePreview, togglePreview } from '../lib/preview-audio.ts';
 import { PRO_COPY } from '../lib/pro.ts';
 import type { CrateLibraryRow } from '../types/track.ts';
 import type { TrackFields } from '../lib/types.ts';
@@ -53,7 +54,12 @@ function StatusMark({ status, analysing, failed }: { status: LibraryMark; analys
     );
   }
   return (
-    <span className={`lib-mark lib-mark-${status} lib-mark-pop`} role="img" aria-label={MARK_LABEL[status]} title={MARK_LABEL[status]}>
+    <span
+      className={`lib-mark lib-mark-${status} lib-mark-pop`}
+      role="img"
+      aria-label={MARK_LABEL[status]}
+      title={status === 'cleaned' ? PRO_COPY.libraryCleanedHint : status === 'edited' ? PRO_COPY.libraryEditedHint : MARK_LABEL[status]}
+    >
       {status === 'cleaned' ? (
         <svg viewBox="0 0 16 16" aria-hidden="true">
           <path d="M3.5 8.4 6.4 11.3 12.5 4.7" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" />
@@ -81,6 +87,20 @@ function TextCell({
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(value);
   const skip = useRef(false);
+  const draftRef = useRef(draft);
+  const editingRef = useRef(editing);
+  const onSaveRef = useRef(onSave);
+  useEffect(() => {
+    draftRef.current = draft;
+    editingRef.current = editing;
+    onSaveRef.current = onSave;
+  });
+  useEffect(() => {
+    return () => {
+      if (!editingRef.current || skip.current) return;
+      onSaveRef.current(draftRef.current);
+    };
+  }, []);
   if (!editing) {
     return (
       <button
@@ -165,6 +185,34 @@ function Icon({ children }: { children: ReactNode }) {
   );
 }
 
+function usePreviewPlaying(id: string): boolean {
+  const [playing, setPlaying] = useState(() => isPreviewPlaying(id));
+  useEffect(() => subscribePreview(() => setPlaying(isPreviewPlaying(id))), [id]);
+  return playing;
+}
+
+function PreviewButton({ id, buffer, label, playing }: { id: string; buffer: ArrayBuffer | null; label: string; playing: boolean }) {
+  const ready = Boolean(buffer && buffer.byteLength > 0);
+  const name = playing ? PRO_COPY.libraryPause : PRO_COPY.libraryPlay;
+  return (
+    <button
+      type="button"
+      className={playing ? 'lib-preview lib-preview-on' : 'lib-preview'}
+      aria-label={`${name}, ${label}`}
+      aria-pressed={playing}
+      title={ready ? name : PRO_COPY.libraryPreviewWait}
+      disabled={!ready}
+      onClick={() => {
+        if (buffer && buffer.byteLength > 0) togglePreview(id, buffer);
+      }}
+    >
+      <svg className={playing ? 'lib-preview-pause' : 'lib-preview-play'} viewBox="0 0 12 12" aria-hidden="true">
+        {playing ? <path d="M2.2 1.6h2.4v8.8H2.2zM7.4 1.6h2.4v8.8H7.4z" /> : <path d="M3.1 1.7v8.6L10.2 6 3.1 1.7z" />}
+      </svg>
+    </button>
+  );
+}
+
 function CoverThumb({ url }: { url: string | null }) {
   if (url) return <img className="lib-cover" src={url} alt="" width={36} height={36} />;
   return (
@@ -231,9 +279,11 @@ function StopControl({ onStop }: { onStop: () => void }) {
   );
 }
 
-function rowClass(row: CrateLibraryRow): string {
+function rowClass(row: CrateLibraryRow, status?: LibraryMark, duplicate = false): string {
   const names = ['lib-row', row.skeleton ? 'lib-row-skeleton lib-row-enter' : 'lib-row-live'];
   if (row.failed) names.push('lib-row-failed');
+  else if (status === 'review') names.push('lib-row-review');
+  else if (duplicate) names.push('lib-row-duplicate');
   if (row.scanning) names.push('lib-row-scan');
   return names.join(' ');
 }
@@ -247,6 +297,8 @@ export function CrateRow({
   onReset,
   onEdit,
   onStop,
+  reviewFields,
+  duplicate = false,
 }: {
   row: CrateLibraryRow;
   selected: boolean;
@@ -256,7 +308,10 @@ export function CrateRow({
   onReset: () => void;
   onEdit: () => void;
   onStop: () => void;
+  reviewFields?: readonly ReviewField[];
+  duplicate?: boolean;
 }) {
+  const playing = usePreviewPlaying(row.id);
   if (row.skeleton) {
     return (
       <div
@@ -302,13 +357,15 @@ export function CrateRow({
     );
   }
 
-  const status = visibleLibraryStatus(row);
+  const status = visibleLibraryStatus(row, reviewFields);
   const dirty = libraryFieldsDiffer(row.fields, row.cleaned);
   return (
     <div
-      className={rowClass(row)}
+      className={`${rowClass(row, status, duplicate)}${playing ? ' lib-row-playing' : ''}`}
+      data-duplicate={duplicate ? 'true' : 'false'}
       role="row"
       data-track={row.id}
+      data-status={status}
       data-scanning={row.scanning ? 'true' : 'false'}
       data-failed={row.failed ? 'true' : 'false'}
       title={row.failed ? PRO_COPY.libraryFailed : undefined}
@@ -329,10 +386,25 @@ export function CrateRow({
           analysing={row.analysing}
           failed={row.failed}
         />
+        {status === 'review' && !row.failed ? <span className="lib-review-tag">Review</span> : null}
+        {status === 'cleaned' && !row.failed ? (
+          <span className="lib-status-word lib-status-cleaned" title={PRO_COPY.libraryCleanedHint}>
+            {PRO_COPY.libraryCleaned}
+          </span>
+        ) : null}
+        {status === 'edited' && !row.failed ? (
+          <span className="lib-status-word lib-status-edited" title={PRO_COPY.libraryEditedHint}>
+            {PRO_COPY.libraryEdited}
+          </span>
+        ) : null}
+        {duplicate && !row.failed ? <span className="lib-duplicate-tag">Duplicate</span> : null}
         {row.scanning ? <span className="sr-only">{`Reading ${row.sourceName}`}</span> : null}
       </span>
       <span role="cell" className="lib-track lib-morph">
-        <CoverThumb url={row.coverUrl} />
+        <span className="lib-cover-wrap">
+          <CoverThumb url={row.coverUrl} />
+          <PreviewButton id={row.id} buffer={row.buffer} label={row.fields.title.trim() || row.sourceName} playing={playing} />
+        </span>
         <TextCell
           value={row.fields.title}
           empty="Add title"
