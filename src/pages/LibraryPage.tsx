@@ -1472,7 +1472,8 @@ export default function LibraryPage() {
 
   useLayoutEffect(() => {
     const controls = controlsRef.current;
-    const page = controls?.closest('.lib-page');
+    const pageNode = controls?.closest('.lib-page');
+    const page = pageNode instanceof HTMLElement ? pageNode : null;
     const bar = page?.querySelector('.appbar');
     if (!controls || !page) return undefined;
     const apply = () => {

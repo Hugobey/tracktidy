@@ -4,7 +4,8 @@ type PreviewAudio = {
   paused: boolean;
   play: () => Promise<void>;
   pause: () => void;
-  onended: (() => void) | null;
+  /** Matches HTMLAudioElement so a real audio element is assignable. */
+  onended: HTMLAudioElement['onended'];
 };
 
 let createAudio = (url: string): PreviewAudio => new Audio(url);
