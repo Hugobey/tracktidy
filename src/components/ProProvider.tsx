@@ -40,6 +40,7 @@ export function ProProvider({ children }: { children: ReactNode }) {
     if (window.location.pathname !== '/pro') return;
     const claim = claimCheckoutReturn();
     if (claim.unlocked) {
+      trackEvent('pro_license_activated');
       setRevision((value) => value + 1);
       const next = new URL(claim.href, window.location.origin);
       const current = `${location.pathname}${location.search}${location.hash}`;
