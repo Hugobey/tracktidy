@@ -15,6 +15,7 @@ export type StoredTrack = {
   remixFrame: 'TIT3' | 'TPE4';
   fallback: FallbackPayload | null;
   namesMatched?: boolean;
+  albumMatched?: boolean;
 };
 
 export type StoredCrate = {
@@ -49,6 +50,7 @@ export function packCrate(kind: StoredCrate['kind'], tokens: LibraryToken[], row
       remixFrame: row.remixFrame,
       fallback: row.fallback,
       namesMatched: row.namesMatched === true,
+      albumMatched: row.albumMatched === true,
     })),
   };
 }
@@ -70,6 +72,7 @@ export function unpackCrate(stored: StoredCrate): { kind: StoredCrate['kind']; t
       failed: false,
       enterDelay: 0,
       namesMatched: row.namesMatched === true,
+      albumMatched: row.albumMatched === true,
     })),
   };
 }

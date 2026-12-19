@@ -288,6 +288,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         enterDelay: row.enterDelay,
         buffer: row.buffer,
         namesMatched: row.namesMatched === true,
+        albumMatched: row.albumMatched === true,
       } satisfies CrateTrack;
     });
     return commitTracks(next);
@@ -374,6 +375,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       enterDelay: existing?.enterDelay ?? 0,
       buffer: input.buffer,
       namesMatched: existing?.namesMatched === true,
+      albumMatched: existing?.albumMatched === true,
     };
     let next: CrateTrack[];
     if (kindRef.current !== 'files') {

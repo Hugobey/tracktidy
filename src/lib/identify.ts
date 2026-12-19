@@ -1,4 +1,4 @@
-import { searchRecordingNames, type ArtworkDeps, type RecordingName } from './artwork.ts';
+import { lookupRecordingAlbum, searchRecordingNames, type ArtworkDeps, type RecordingName } from './artwork.ts';
 
 export type ParsedName = {
   artist: string;
@@ -308,10 +308,14 @@ function byHintThenScore(query: ParsedName, left: RecordingName, right: Recordin
  * A hit whose artist is not the one we looked up is ignored.
  */
 export function adoptRecording(query: ParsedName, hits: readonly RecordingName[]): ParsedName | null {
-  return pickRecording(query, hits, Boolean(query.artist.trim()));
+  const picked = pickRecording(query, hits, Boolean(query.artist.trim()));
+  if (!picked) return null;
+  return { artist: picked.artist, title: picked.title };
 }
 
-function pickRecording(query: ParsedName, hits: readonly RecordingName[], requireArtist: boolean): ParsedName | null {
+type ChosenRecording = ParsedName & { recordingId: string };
+
+function pickRecording(query: ParsedName, hits: readonly RecordingName[], requireArtist: boolean): ChosenRecording | null {
   const fitting = hits.filter((hit) => {
     if (requireArtist && !artistHits(hit, query.artist)) return false;
     return titleFit(query.title, hit.title) < Number.POSITIVE_INFINITY;
@@ -323,7 +327,7 @@ function pickRecording(query: ParsedName, hits: readonly RecordingName[], requir
       return byHintThenScore(query, left, right);
     });
     const top = fitting[0];
-    return { artist: top.artist, title: top.title };
+    return { artist: top.artist, title: top.title, recordingId: top.id };
   }
   const versions = hits.filter((hit) => {
     if (requireArtist && !artistHits(hit, query.artist)) return false;
@@ -331,7 +335,7 @@ function pickRecording(query: ParsedName, hits: readonly RecordingName[], requir
   });
   if (versions.length === 0) return null;
   versions.sort((left, right) => byHintThenScore(query, left, right));
-  return { artist: versions[0].artist, title: query.title };
+  return { artist: versions[0].artist, title: query.title, recordingId: versions[0].id };
 }
 
 /** Title to look up, plus the best artist hint from the tags or the filename. */
@@ -375,7 +379,7 @@ function searchCandidate(input: NameInput): ParsedName | null {
   return null;
 }
 
-async function lookupRecording(local: ParsedName, deps: ArtworkDeps): Promise<ParsedName | null> {
+async function lookupRecording(local: ParsedName, deps: ArtworkDeps): Promise<ChosenRecording | null> {
   // A title-only search ranks text, not the well-known recording, so the artist hint has to match.
   const trusted = Boolean(local.artist) && !untrustedArtist(local.artist);
   if (!trusted) return null;
@@ -430,9 +434,12 @@ export async function resolveTrackName(input: NameInput, deps: ArtworkDeps = {})
     const chosen = await lookupRecording(local, deps);
     if (chosen) {
       const name: ParsedName = { artist: chosen.artist, title: dropRepeatedArtist(chosen.artist, chosen.title) };
-      if (local.album) name.album = local.album;
+      const catalogAlbum = await lookupRecordingAlbum(chosen.recordingId, local.album ?? '', deps);
+      const album = catalogAlbum || local.album;
+      if (album) name.album = album;
       const albumAlready = (input.album ?? '').trim();
-      if (name.artist === artist && name.title === title && !(name.album && !albumAlready)) {
+      const albumChanged = Boolean(name.album) && name.album !== albumAlready;
+      if (name.artist === artist && name.title === title && !albumChanged) {
         return { outcome: 'unchanged', artist, title, lookupFailed: false };
       }
       return decisionFrom(local, name, 'confirmed', false);
@@ -450,7 +457,7 @@ export function matchSummary(counts: MatchCounts): string {
   const parts: string[] = [];
   if (counts.confirmed > 0) {
     const noun = counts.confirmed === 1 ? 'track' : 'tracks';
-    parts.push(`MusicBrainz set the artist and title on ${counts.confirmed} ${noun}.`);
+    parts.push(`MusicBrainz set the artist, title, and album on ${counts.confirmed} ${noun}.`);
   }
   const parsed = counts.matched - counts.confirmed;
   if (parsed > 0) {

@@ -22,6 +22,8 @@ export type LibraryTrack = {
   fallback: FallbackPayload | null;
   /** True after Match names has run for this row. Stops the automatic pass from looking it up again. */
   namesMatched?: boolean;
+  /** True after that pass has also looked for the album. */
+  albumMatched?: boolean;
 };
 
 /** Tracks a free crate can edit. Rows after this stay in the crate, blurred. */
@@ -263,11 +265,14 @@ export function libraryFieldsDiffer(fields: TrackFields, cleaned: TrackFields): 
 
 /**
  * Automatic Match names. A failed or still-reading row waits. An edited row keeps what was typed.
- * A row that has already been matched stays as it is until Match names is clicked again.
+ * A finished pass stays put until Match names is clicked again. A pass from before album lookup runs once more.
  */
-export function trackNeedsNameMatch(row: Pick<LibraryTrack, 'namesMatched' | 'failed' | 'skeleton' | 'fields' | 'cleaned'>): boolean {
-  if (row.failed || row.skeleton || row.namesMatched) return false;
-  return !libraryFieldsDiffer(row.fields, row.cleaned);
+export function trackNeedsNameMatch(
+  row: Pick<LibraryTrack, 'namesMatched' | 'albumMatched' | 'failed' | 'skeleton' | 'fields' | 'cleaned'>,
+): boolean {
+  if (row.failed || row.skeleton) return false;
+  if (libraryFieldsDiffer(row.fields, row.cleaned)) return false;
+  return !row.namesMatched || !row.albumMatched;
 }
 
 export function visibleLibraryStatus(

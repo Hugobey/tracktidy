@@ -44,6 +44,8 @@ export type CrateTrack = {
   buffer: ArrayBuffer | null;
   /** True after Match names has run. Kept so a later tag edit is not looked up again. */
   namesMatched?: boolean;
+  /** True after that pass has looked up the album. */
+  albumMatched?: boolean;
 };
 
 export type CrateLibraryRow = LibraryTrack & { filename: string };
@@ -117,6 +119,7 @@ export function toLibraryRow(track: CrateTrack): CrateLibraryRow {
     fallback: track.fallback,
     filename: track.currentMetadata.filename,
     namesMatched: track.namesMatched === true,
+    albumMatched: track.albumMatched === true,
   };
 }
 

@@ -199,7 +199,8 @@ describe('crate editing', () => {
     expect(matchNamesStep({ done: 4, total: 4 }, false, 4)).toEqual({ done: 4, total: 4, state: 'done', detail: 'Done' });
     const fresh = { namesMatched: false, failed: false, skeleton: false, fields: cleaned, cleaned };
     expect(trackNeedsNameMatch(fresh)).toBe(true);
-    expect(trackNeedsNameMatch({ ...fresh, namesMatched: true })).toBe(false);
+    expect(trackNeedsNameMatch({ ...fresh, namesMatched: true })).toBe(true);
+    expect(trackNeedsNameMatch({ ...fresh, namesMatched: true, albumMatched: true })).toBe(false);
     expect(trackNeedsNameMatch({ ...fresh, failed: true })).toBe(false);
     expect(trackNeedsNameMatch({ ...fresh, skeleton: true })).toBe(false);
     expect(trackNeedsNameMatch({ ...fresh, fields: { ...cleaned, artist: 'Changed' } })).toBe(false);

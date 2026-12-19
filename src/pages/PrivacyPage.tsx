@@ -80,8 +80,11 @@ export default function PrivacyPage() {
         Match names reads the filename and the artist and title tags, removes common YouTube wording, and looks the
         song up on MusicBrainz. The artist written on the track is the artist MusicBrainz names, and the title is the
         recording title MusicBrainz returns. A remix, radio edit, extended mix, or live cut stays as parsed when
-        MusicBrainz has no recording under that longer title. The request sends the song title, and the artist name
-        when one was parsed. TrackTidy does not keep the query. The legal basis is that you asked for the lookup by
+        MusicBrainz has no recording under that longer title. A follow-up request asks for that recording's releases.
+        The album written on the track is the official album or EP. A compilation, live album, or bootleg is skipped
+        when a studio album is listed. A soundtrack named in the filename is kept when MusicBrainz lists that release.
+        The first request sends the song title, and the artist name when one was parsed. TrackTidy does not keep the
+        query. The legal basis is that you asked for the lookup by
         adding the file to the crate, or by clicking Match names (GDPR Article 6(1)(b)). If MusicBrainz does not
         answer, the parsed name is still applied.
       </p>

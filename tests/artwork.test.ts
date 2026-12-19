@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
   ArtworkSearchError,
+  chooseAlbumTitle,
   escapeLucene,
   resetArtworkSearchForTests,
   searchArtwork,
@@ -18,6 +19,38 @@ function jsonResponse(body: unknown, status = 200): Response {
     headers: { 'content-type': 'application/json' },
   });
 }
+
+describe('album choice', () => {
+  it('prefers the studio album over a single, a compilation, and a later reissue', () => {
+    expect(
+      chooseAlbumTitle([
+        { title: 'Nightcall', status: 'Official', date: '2010', primaryType: 'Single' },
+        { title: 'Hits', status: 'Official', date: '2015', primaryType: 'Album', secondaryTypes: ['Compilation'] },
+        { title: 'OutRun', status: 'Official', date: '2013-02-22', primaryType: 'Album' },
+        { title: 'OutRun', status: 'Official', date: '2020', primaryType: 'Album' },
+        { title: 'Bootleg Night', status: 'Bootleg', date: '2011', primaryType: 'Album' },
+      ]),
+    ).toBe('OutRun');
+  });
+
+  it('keeps a soundtrack the filename already named', () => {
+    expect(
+      chooseAlbumTitle(
+        [
+          { title: 'OutRun', status: 'Official', date: '2013', primaryType: 'Album' },
+          {
+            title: 'Drive Original Movie Soundtrack',
+            status: 'Official',
+            date: '2011',
+            primaryType: 'Album',
+            secondaryTypes: ['Soundtrack'],
+          },
+        ],
+        'Drive Original Movie Soundtrack',
+      ),
+    ).toBe('Drive Original Movie Soundtrack');
+  });
+});
 
 describe('artwork search', () => {
   it('asks for an artist and a title before calling the network', async () => {

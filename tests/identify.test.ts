@@ -444,6 +444,46 @@ describe('recording confirmation', () => {
     expect(decision.album).toBeUndefined();
   });
 
+  it('writes the studio album and replaces a single title sitting in the album field', async () => {
+    const deps: ArtworkDeps = {
+      sleep: async () => undefined,
+      now: () => 0,
+      fetch: (input) => {
+        const text = String(input);
+        if (text.includes('/recording/01234567')) {
+          return Promise.resolve(
+            jsonResponse({
+              releases: [
+                {
+                  title: 'Nightcall',
+                  status: 'Official',
+                  date: '2010',
+                  'release-group': { 'primary-type': 'Single', 'secondary-types': [] },
+                },
+                {
+                  title: 'OutRun',
+                  status: 'Official',
+                  date: '2013-02-22',
+                  'release-group': { 'primary-type': 'Album', 'secondary-types': [] },
+                },
+              ],
+            }),
+          );
+        }
+        return Promise.resolve(
+          jsonResponse({
+            recordings: [{ id: RECORDING, title: 'Nightcall', score: 100, 'artist-credit': [{ name: 'Kavinsky' }] }],
+          }),
+        );
+      },
+    };
+    const decision = await resolveTrackName(
+      { sourceName: 'Kavinsky - Nightcall.mp3', artist: 'Kavinsky', title: 'Nightcall', album: 'Nightcall' },
+      deps,
+    );
+    expect(decision).toMatchObject({ outcome: 'confirmed', artist: 'Kavinsky', title: 'Nightcall', album: 'OutRun' });
+  });
+
   it('leaves a file with no artist and title split untouched', async () => {
     const decision = await resolveTrackName({ sourceName: 'track_04_final.mp3', artist: '', title: '' });
     expect(decision.outcome).toBe('unsplit');
@@ -456,7 +496,7 @@ describe('match summary', () => {
       'These tracks already have an artist and a title.',
     );
     expect(matchSummary({ matched: 8, confirmed: 5, unsplit: 2, unchanged: 1, lookupFailed: false })).toBe(
-      'MusicBrainz set the artist and title on 5 tracks. 3 tracks keep the name parsed from the file. 2 tracks had no artist and title to split.',
+      'MusicBrainz set the artist, title, and album on 5 tracks. 3 tracks keep the name parsed from the file. 2 tracks had no artist and title to split.',
     );
     expect(matchSummary({ matched: 1, confirmed: 0, unsplit: 0, unchanged: 0, lookupFailed: true })).toBe(
       '1 track keeps the name parsed from the file. MusicBrainz did not answer, so the names stay as parsed.',

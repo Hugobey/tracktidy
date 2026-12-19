@@ -42,6 +42,6 @@ export const LANDING_FAQ = [
   },
   {
     q: 'Are my music files uploaded to a server?',
-    a: 'The MP3 is read and analysed in this browser. TrackTidy does not upload the file or its filename to a TrackTidy server. A copy can be stored in this browser so you can open it again. If a track has no artwork, and artist and title are filled in, those words can be sent to MusicBrainz to look for a cover. Match names runs when a track is added to the crate, and again if you click Match names. It sends the song title, and the artist name when the filename or the tags contain one, to MusicBrainz. The artist and title that come back are written on the track. The audio is not sent. Optional analytics run only after you accept, and they do not include audio, filenames, or tag values.',
+    a: 'The MP3 is read and analysed in this browser. TrackTidy does not upload the file or its filename to a TrackTidy server. A copy can be stored in this browser so you can open it again. If a track has no artwork, and artist and title are filled in, those words can be sent to MusicBrainz to look for a cover. Match names runs when a track is added to the crate, and again if you click Match names. It sends the song title, and the artist name when the filename or the tags contain one, to MusicBrainz. The artist, title, and album that come back are written on the track. The audio is not sent. Optional analytics run only after you accept, and they do not include audio, filenames, or tag values.',
   },
 ] as const;

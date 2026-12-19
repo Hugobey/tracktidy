@@ -226,13 +226,14 @@ function withMatchedName(row: LibraryTrack, decision: NameDecision): LibraryTrac
   if (decision.outcome === 'matched' || decision.outcome === 'confirmed') {
     fields.artist = decision.artist;
     fields.title = decision.title;
-    if (decision.album && !row.fields.album.trim()) fields.album = decision.album;
+    if (decision.album && decision.album !== row.fields.album) fields.album = decision.album;
   }
   return {
     ...row,
     fields,
     cleaned: { ...row.cleaned, artist: fields.artist, title: fields.title, album: fields.album },
     namesMatched: true,
+    albumMatched: true,
   };
 }
 
@@ -1420,7 +1421,7 @@ export default function LibraryPage() {
           const patch: { artist?: string; title?: string; album?: string } = {};
           if (decision.artist !== row.fields.artist) patch.artist = decision.artist;
           if (decision.title !== row.fields.title) patch.title = decision.title;
-          if (decision.album && !row.fields.album.trim()) patch.album = decision.album;
+          if (decision.album && decision.album !== row.fields.album) patch.album = decision.album;
           if (patch.artist || patch.title || patch.album) edits.push({ id: row.id, patch });
         }
         publishMatchJob({ done: index + 1, total: targets.length });
@@ -1429,7 +1430,9 @@ export default function LibraryPage() {
       const live = new Set(rowsRef.current.map((row) => row.id));
       const patches = new Map(edits.filter((edit) => live.has(edit.id)).map((edit) => [edit.id, edit.patch]));
       const targetIds = new Set(targets.map((row) => row.id));
-      const flagged = rowsRef.current.map((row) => (targetIds.has(row.id) ? { ...row, namesMatched: true } : row));
+      const flagged = rowsRef.current.map((row) =>
+        targetIds.has(row.id) ? { ...row, namesMatched: true, albumMatched: true } : row,
+      );
       if (flagged.some((row, index) => row !== rowsRef.current[index])) setRows(flagged);
       if (patches.size > 0) {
         remember();
