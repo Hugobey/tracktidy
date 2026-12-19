@@ -20,6 +20,8 @@ export type LibraryTrack = {
   enterDelay: number;
   remixFrame: 'TIT3' | 'TPE4';
   fallback: FallbackPayload | null;
+  /** True after Match names has run for this row. Stops the automatic pass from looking it up again. */
+  namesMatched?: boolean;
 };
 
 /** Tracks a free crate can edit. Rows after this stay in the crate, blurred. */
@@ -257,6 +259,15 @@ export function libraryStatus(
 
 export function libraryFieldsDiffer(fields: TrackFields, cleaned: TrackFields): boolean {
   return WATCHED.some((key) => fields[key].trim() !== cleaned[key].trim());
+}
+
+/**
+ * Automatic Match names. A failed or still-reading row waits. An edited row keeps what was typed.
+ * A row that has already been matched stays as it is until Match names is clicked again.
+ */
+export function trackNeedsNameMatch(row: Pick<LibraryTrack, 'namesMatched' | 'failed' | 'skeleton' | 'fields' | 'cleaned'>): boolean {
+  if (row.failed || row.skeleton || row.namesMatched) return false;
+  return !libraryFieldsDiffer(row.fields, row.cleaned);
 }
 
 export function visibleLibraryStatus(

@@ -25,10 +25,12 @@ import {
   formatTrackEstimate,
   FREE_LIBRARY_LIMIT,
   FREE_LOCK_PEEK,
+  isLibraryRowLocked,
   LIBRARY_PAGE,
   libraryFieldsDiffer,
   libraryPageTake,
   matchNamesStep,
+  trackNeedsNameMatch,
   patternReviewFields,
   trackMatchesFilter,
   visibleLibraryStatus,
@@ -53,7 +55,7 @@ import { takeEditorFields } from '../lib/library-link.ts';
 import { loadCrate, packCrate, saveCrate, unpackCrate } from '../lib/library-store.ts';
 import { useWorkspace } from '../context/WorkspaceContext.tsx';
 import { searchArtwork } from '../lib/artwork.ts';
-import { matchSummary, resolveTrackName, type MatchCounts } from '../lib/identify.ts';
+import { matchSummary, resolveTrackName, type MatchCounts, type NameDecision } from '../lib/identify.ts';
 import { stopPreview } from '../lib/preview-audio.ts';
 import { readTrack } from '../lib/metadata.ts';
 import { maxFileBytes, rejectionMessage } from '../lib/mp3.ts';
@@ -218,6 +220,22 @@ function cloneTrack(row: LibraryTrack): LibraryTrack {
   };
 }
 
+/** Write a Match names result onto the row. The cleaned copy moves with it so the row stays "cleaned". */
+function withMatchedName(row: LibraryTrack, decision: NameDecision): LibraryTrack {
+  const fields = { ...row.fields };
+  if (decision.outcome === 'matched' || decision.outcome === 'confirmed') {
+    fields.artist = decision.artist;
+    fields.title = decision.title;
+    if (decision.album && !row.fields.album.trim()) fields.album = decision.album;
+  }
+  return {
+    ...row,
+    fields,
+    cleaned: { ...row.cleaned, artist: fields.artist, title: fields.title, album: fields.album },
+    namesMatched: true,
+  };
+}
+
 function failedTrack(sourceName: string, id: string): LibraryTrack {
   const empty = { ...EMPTY_FIELDS };
   return {
@@ -360,6 +378,10 @@ export default function LibraryPage() {
   const addedRef = useRef(0);
   const matchingRef = useRef(false);
   const matchGen = useRef(0);
+  const matchQueued = useRef(new Set<string>());
+  const matchChain = useRef(Promise.resolve());
+  const matchJobRef = useRef<{ done: number; total: number } | null>(null);
+  const scheduleMatchRef = useRef<() => void>(() => undefined);
   const undoRef = useRef<() => void>(() => undefined);
   const redoRef = useRef<() => void>(() => undefined);
 
@@ -715,6 +737,7 @@ export default function LibraryPage() {
     for (let index = 0; index < limit; index += 1) {
       const row = rowsRef.current[index];
       if (!row || row.skeleton || row.failed || artQueued.current.has(row.id)) continue;
+      if (!isLibraryRowLocked(index, proRef.current) && trackNeedsNameMatch(row)) continue;
       if (workspaceRef.current.trackById(row.id)?.coverRemoved) {
         rememberArtwork(artworkLookupKey(row.id, row.fields.artist, row.fields.title));
         continue;
@@ -799,8 +822,116 @@ export default function LibraryPage() {
     queueRef.current = [];
     wantMore.current = false;
     run.current += 1;
+    matchGen.current += 1;
+    matchQueued.current.clear();
+    matchingRef.current = false;
+    matchJobRef.current = null;
+    setMatchJob(null);
+    setMatching(false);
     setQueued(0);
     setReading(false);
+  }
+
+  function publishMatchJob(job: { done: number; total: number } | null) {
+    const prev = matchJobRef.current;
+    if (job === prev) return;
+    if (job && prev && job.done === prev.done && job.total === prev.total) return;
+    matchJobRef.current = job;
+    setMatchJob(job);
+  }
+
+  /** Editable rows still waiting for the automatic name pass, plus files not read yet. */
+  function matchScopeCounts(): { done: number; total: number; pending: LibraryTrack[] } {
+    const limit = proRef.current ? rowsRef.current.length : Math.min(rowsRef.current.length, FREE_LIBRARY_LIMIT);
+    const pending: LibraryTrack[] = [];
+    let done = 0;
+    let waiting = 0;
+    let filled = 0;
+    for (let index = 0; index < limit; index += 1) {
+      const row = rowsRef.current[index];
+      if (!row) continue;
+      if (row.skeleton) {
+        waiting += 1;
+        continue;
+      }
+      filled += 1;
+      if (trackNeedsNameMatch(row)) {
+        if (!matchQueued.current.has(row.id)) pending.push(row);
+        continue;
+      }
+      done += 1;
+    }
+    const room = proRef.current ? queueRef.current.length : Math.max(0, FREE_LIBRARY_LIMIT - filled);
+    const incoming = Math.min(queueRef.current.length, room);
+    return {
+      done,
+      total: done + pending.length + matchQueued.current.size + waiting + incoming,
+      pending,
+    };
+  }
+
+  function publishMatchProgress(running: boolean) {
+    const counts = matchScopeCounts();
+    if (counts.total === 0) {
+      publishMatchJob(null);
+      setMatching(false);
+      return;
+    }
+    publishMatchJob({ done: counts.done, total: counts.total });
+    setMatching(running || counts.done < counts.total);
+  }
+
+  /** Look up artist and title for every new or restored track that has not been matched or hand-edited. */
+  function scheduleMatchNames() {
+    if (!hydratedRef.current || kindRef.current !== 'files') return;
+    if (matchingRef.current) return;
+    const { pending } = matchScopeCounts();
+    if (pending.length === 0) {
+      publishMatchProgress(false);
+      return;
+    }
+    const generation = matchGen.current;
+    pending.forEach((row) => matchQueued.current.add(row.id));
+    matchingRef.current = true;
+    publishMatchProgress(true);
+    const job = matchChain.current.then(async () => {
+      try {
+        for (const track of pending) {
+          if (matchGen.current !== generation) return;
+          const latest = rowsRef.current.find((row) => row.id === track.id);
+          matchQueued.current.delete(track.id);
+          if (!latest || !trackNeedsNameMatch(latest)) {
+            publishMatchProgress(true);
+            continue;
+          }
+          const decision = await resolveTrackName({
+            sourceName: latest.sourceName,
+            artist: latest.fields.artist,
+            title: latest.fields.title,
+            album: latest.fields.album,
+          });
+          if (matchGen.current !== generation) return;
+          const current = rowsRef.current.find((row) => row.id === track.id) ?? latest;
+          if (!trackNeedsNameMatch(current)) continue;
+          const named = withMatchedName(current, decision);
+          setRows(rowsRef.current.map((row) => (row.id === current.id ? named : row)));
+          publishMatchProgress(true);
+        }
+      } finally {
+        pending.forEach((row) => matchQueued.current.delete(row.id));
+        if (matchGen.current === generation) {
+          matchingRef.current = false;
+          publishMatchProgress(false);
+        }
+      }
+    });
+    matchChain.current = job.then(
+      () => undefined,
+      () => undefined,
+    );
+    void matchChain.current.then(() => {
+      if (matchGen.current === generation) scheduleMatchRef.current();
+    });
   }
 
   async function ingestBatch(batch: File[], id: number, options?: { analyze?: boolean; note?: boolean }): Promise<boolean> {
@@ -976,7 +1107,12 @@ export default function LibraryPage() {
       kindRef.current = 'files';
       setKind('files');
       setSelected(new Set());
+      matchGen.current += 1;
+      matchQueued.current.clear();
+      matchingRef.current = false;
+      matchJobRef.current = null;
       setMatchJob(null);
+      setMatching(false);
       resetArtwork();
       rowsRef.current = [];
     }
@@ -994,6 +1130,7 @@ export default function LibraryPage() {
     ensureDrainRef.current = ensureDrain;
     scheduleAnalysisRef.current = schedulePendingAnalysis;
     scheduleArtRef.current = scheduleArtwork;
+    scheduleMatchRef.current = scheduleMatchNames;
     undoRef.current = undo;
     redoRef.current = redo;
   });
@@ -1061,9 +1198,10 @@ export default function LibraryPage() {
 
   useEffect(() => {
     if (!hydrated || kind !== 'files') return undefined;
+    scheduleMatchRef.current();
     scheduleArtRef.current();
     return undefined;
-  }, [hydrated, kind, rows, queued]);
+  }, [hydrated, kind, rows, queued, pro.pro]);
 
   useEffect(() => {
     if (!hydrated || !pro.pro) return undefined;
@@ -1262,7 +1400,7 @@ export default function LibraryPage() {
         setNote(PRO_COPY.libraryLimit);
         return;
       }
-      setMatchJob({ done: 0, total: targets.length });
+      publishMatchJob({ done: 0, total: targets.length });
       setNote(null);
       for (let index = 0; index < targets.length; index += 1) {
         if (matchGen.current !== gen) return;
@@ -1285,20 +1423,29 @@ export default function LibraryPage() {
           if (decision.album && !row.fields.album.trim()) patch.album = decision.album;
           if (patch.artist || patch.title || patch.album) edits.push({ id: row.id, patch });
         }
-        setMatchJob({ done: index + 1, total: targets.length });
+        publishMatchJob({ done: index + 1, total: targets.length });
       }
       if (matchGen.current !== gen) return;
       const live = new Set(rowsRef.current.map((row) => row.id));
-      const still = edits.filter((edit) => live.has(edit.id));
-      if (still.length > 0) {
-        const view = workspaceRef.current.updateTracks(still);
-        if (view) rowsRef.current = view;
+      const patches = new Map(edits.filter((edit) => live.has(edit.id)).map((edit) => [edit.id, edit.patch]));
+      const targetIds = new Set(targets.map((row) => row.id));
+      const flagged = rowsRef.current.map((row) => (targetIds.has(row.id) ? { ...row, namesMatched: true } : row));
+      if (flagged.some((row, index) => row !== rowsRef.current[index])) setRows(flagged);
+      if (patches.size > 0) {
+        remember();
+        setRows(
+          flagged.map((row) => {
+            const patch = patches.get(row.id);
+            return patch ? { ...row, fields: { ...row.fields, ...patch } } : row;
+          }),
+        );
       }
       setNote(matchSummary(counts));
     } finally {
       if (matchGen.current === gen) {
         matchingRef.current = false;
         setMatching(false);
+        scheduleMatchRef.current();
       }
     }
   }

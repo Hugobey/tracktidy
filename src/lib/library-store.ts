@@ -14,6 +14,7 @@ export type StoredTrack = {
   buffer: ArrayBuffer | null;
   remixFrame: 'TIT3' | 'TPE4';
   fallback: FallbackPayload | null;
+  namesMatched?: boolean;
 };
 
 export type StoredCrate = {
@@ -47,6 +48,7 @@ export function packCrate(kind: StoredCrate['kind'], tokens: LibraryToken[], row
       buffer: row.buffer,
       remixFrame: row.remixFrame,
       fallback: row.fallback,
+      namesMatched: row.namesMatched === true,
     })),
   };
 }
@@ -67,6 +69,7 @@ export function unpackCrate(stored: StoredCrate): { kind: StoredCrate['kind']; t
       scanning: false,
       failed: false,
       enterDelay: 0,
+      namesMatched: row.namesMatched === true,
     })),
   };
 }

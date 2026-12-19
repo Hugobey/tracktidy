@@ -42,6 +42,8 @@ export type CrateTrack = {
   failed: boolean;
   enterDelay: number;
   buffer: ArrayBuffer | null;
+  /** True after Match names has run. Kept so a later tag edit is not looked up again. */
+  namesMatched?: boolean;
 };
 
 export type CrateLibraryRow = LibraryTrack & { filename: string };
@@ -114,6 +116,7 @@ export function toLibraryRow(track: CrateTrack): CrateLibraryRow {
     remixFrame: track.remixFrame,
     fallback: track.fallback,
     filename: track.currentMetadata.filename,
+    namesMatched: track.namesMatched === true,
   };
 }
 

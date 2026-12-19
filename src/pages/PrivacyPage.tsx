@@ -29,8 +29,8 @@ export default function PrivacyPage() {
         re-encoded. TrackTidy does not upload the file or its filename to a TrackTidy server, and it does not put
         them in analytics events. An artist and title leave this device only for a MusicBrainz lookup. Artwork search
         does that when you open an MP3 that has no artwork, and again if you click Find artwork. Match names does that
-        when you click it in the crate. Match names sends the song title, and the artist name when the filename or
-        the tags contain one. The audio is not sent.
+        when a track is added to the crate, and again if you click Match names. Match names sends the song title, and
+        the artist name when the filename or the tags contain one. The audio is not sent.
       </p>
       <p>
         WAV, AIFF, FLAC, M4A, and other unsupported files are refused in the browser and are not sent anywhere. There
@@ -82,7 +82,8 @@ export default function PrivacyPage() {
         recording title MusicBrainz returns. A remix, radio edit, extended mix, or live cut stays as parsed when
         MusicBrainz has no recording under that longer title. The request sends the song title, and the artist name
         when one was parsed. TrackTidy does not keep the query. The legal basis is that you asked for the lookup by
-        clicking Match names (GDPR Article 6(1)(b)). If MusicBrainz does not answer, the parsed name is still applied.
+        adding the file to the crate, or by clicking Match names (GDPR Article 6(1)(b)). If MusicBrainz does not
+        answer, the parsed name is still applied.
       </p>
       <h3>Filename template</h3>
       <p>
