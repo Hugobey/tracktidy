@@ -83,6 +83,8 @@ export default function PrivacyPage() {
         MusicBrainz has no recording under that longer title. A follow-up request asks for that recording's releases.
         The album written on the track is the official album or EP. A compilation, live album, or bootleg is skipped
         when a studio album is listed. A soundtrack named in the filename is kept when MusicBrainz lists that release.
+        An album tag that is the download folder, or the same playlist name on each track, is replaced with the album
+        for that recording.
         The first request sends the song title, and the artist name when one was parsed. TrackTidy does not keep the
         query. The legal basis is that you asked for the lookup by
         adding the file to the crate, or by clicking Match names (GDPR Article 6(1)(b)). If MusicBrainz does not

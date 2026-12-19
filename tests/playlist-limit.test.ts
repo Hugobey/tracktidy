@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { capPlaylist, PLAYLIST_LIMIT } from '../src/lib/library-files.ts';
+import { capPlaylist, folderFromPath, PLAYLIST_LIMIT } from '../src/lib/library-files.ts';
 
 describe('playlist limit', () => {
   it('keeps a playlist up to 500 tracks', () => {
@@ -10,5 +10,8 @@ describe('playlist limit', () => {
     expect(capPlaylist(['a', 'b', 'c'], 490)).toEqual({ accepted: ['a', 'b', 'c'], omitted: 0 });
     expect(capPlaylist(['a', 'b', 'c', 'd'], 498)).toEqual({ accepted: ['a', 'b'], omitted: 2 });
     expect(capPlaylist(['a', 'b'], 500)).toEqual({ accepted: [], omitted: 2 });
+    expect(folderFromPath('Techno Downloads/Kavinsky - Nightcall.mp3')).toBe('Techno Downloads');
+    expect(folderFromPath('/Users/hugo/Techno Downloads/Kavinsky - Nightcall.mp3')).toBe('Techno Downloads');
+    expect(folderFromPath('Kavinsky - Nightcall.mp3')).toBe('');
   });
 });

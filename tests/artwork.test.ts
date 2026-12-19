@@ -4,6 +4,8 @@ import {
   ArtworkSearchError,
   chooseAlbumTitle,
   escapeLucene,
+  lookupRecordingAlbum,
+  releaseIsSideCollection,
   resetArtworkSearchForTests,
   searchArtwork,
   sniffImage,
@@ -49,6 +51,47 @@ describe('album choice', () => {
         'Drive Original Movie Soundtrack',
       ),
     ).toBe('Drive Original Movie Soundtrack');
+  });
+
+  it('asks MusicBrainz for release groups and prefers the studio album', async () => {
+    resetArtworkSearchForTests();
+    const urls: string[] = [];
+    const fetchImpl = (input: string) => {
+      urls.push(input);
+      return Promise.resolve(
+        jsonResponse({
+          releases: [
+            { title: 'Nightcall', status: 'Official', date: '2010', 'release-group': { type: 'Single' } },
+            { title: 'OutRun', status: 'Official', date: '2013-02-22', 'release-group': { type: 'Album' } },
+          ],
+        }),
+      );
+    };
+    await expect(
+      lookupRecordingAlbum(RECORDING, 'Techno Downloads', { fetch: fetchImpl, sleep: async () => undefined, now: () => 0 }),
+    ).resolves.toBe('OutRun');
+    expect(urls[0]).toContain('inc=releases+release-groups');
+  });
+
+  it('treats a compilation or an unhinted soundtrack as a side release', () => {
+    expect(
+      releaseIsSideCollection(
+        { title: 'FIFA 2005 Soundtrack', status: 'Official', primaryType: 'Album', secondaryTypes: ['Soundtrack'] },
+        '',
+      ),
+    ).toBe(true);
+    expect(
+      releaseIsSideCollection(
+        {
+          title: 'Drive Original Movie Soundtrack',
+          status: 'Official',
+          primaryType: 'Album',
+          secondaryTypes: ['Soundtrack'],
+        },
+        'Drive Original Movie Soundtrack',
+      ),
+    ).toBe(false);
+    expect(releaseIsSideCollection({ title: 'OutRun', status: 'Official', primaryType: 'Album' }, 'Techno Downloads')).toBe(false);
   });
 });
 

@@ -46,6 +46,10 @@ export type CrateTrack = {
   namesMatched?: boolean;
   /** True after that pass has looked up the album. */
   albumMatched?: boolean;
+  /** Which album research pass has finished. An older save is looked up once more. */
+  albumLookup?: number;
+  /** Download folder name when the album tag was that folder. */
+  folderLabel?: string;
 };
 
 export type CrateLibraryRow = LibraryTrack & { filename: string };
@@ -120,6 +124,8 @@ export function toLibraryRow(track: CrateTrack): CrateLibraryRow {
     filename: track.currentMetadata.filename,
     namesMatched: track.namesMatched === true,
     albumMatched: track.albumMatched === true,
+    albumLookup: typeof track.albumLookup === 'number' && track.albumLookup > 0 ? track.albumLookup : 0,
+    folderLabel: track.folderLabel?.trim() || undefined,
   };
 }
 

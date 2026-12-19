@@ -1,4 +1,11 @@
-import { lookupRecordingAlbum, searchRecordingNames, type ArtworkDeps, type RecordingName } from './artwork.ts';
+import {
+  lookupRecordingChoice,
+  releaseIsSideCollection,
+  searchRecordingNames,
+  type AlbumRelease,
+  type ArtworkDeps,
+  type RecordingName,
+} from './artwork.ts';
 
 export type ParsedName = {
   artist: string;
@@ -11,6 +18,8 @@ export type NameInput = {
   artist: string;
   title: string;
   album?: string;
+  /** The album tag is the download folder or a shared playlist name, not the release. */
+  folderAlbum?: boolean;
 };
 
 export type NameOutcome = 'matched' | 'confirmed' | 'unchanged' | 'unsplit';
@@ -18,6 +27,8 @@ export type NameOutcome = 'matched' | 'confirmed' | 'unchanged' | 'unsplit';
 export type NameDecision = ParsedName & {
   outcome: NameOutcome;
   lookupFailed: boolean;
+  /** The release lookup did not finish. The artist and title can still be confirmed. */
+  albumLookupFailed?: boolean;
 };
 
 export type MatchCounts = {
@@ -218,32 +229,43 @@ export function localProposal(input: NameInput): ParsedName | null {
   const fileSplit = splitArtistTitle(strippedFile);
 
   const knownAlbum = input.album ?? '';
+  const keepAlbum = input.folderAlbum !== true;
   if (
     titleSplit &&
     (!artist || looksDirty(title) || sameText(titleSplit.artist, artist) || startsWithName(strippedTitle, artist))
   ) {
-    return finish(titleSplit, knownAlbum);
+    return finish(titleSplit, knownAlbum, keepAlbum);
   }
 
   if (!title) {
     const artistSplit = splitArtistTitle(strippedArtist);
-    if (artistSplit) return finish(artistSplit, knownAlbum);
+    if (artistSplit) return finish(artistSplit, knownAlbum, keepAlbum);
   }
 
-  if (fileSplit && fileIsBetter(artist, title, strippedTitle, fileSplit)) return finish(fileSplit, knownAlbum);
+  if (fileSplit && fileIsBetter(artist, title, strippedTitle, fileSplit)) return finish(fileSplit, knownAlbum, keepAlbum);
 
   const artistSplit = splitArtistTitle(strippedArtist);
-  if (artistSplit && strippedTitle && sameText(artistSplit.title, strippedTitle)) return finish(artistSplit, knownAlbum);
+  if (artistSplit && strippedTitle && sameText(artistSplit.title, strippedTitle)) return finish(artistSplit, knownAlbum, keepAlbum);
 
   if (strippedArtist && strippedTitle && !splitArtistTitle(strippedTitle) && !splitArtistTitle(strippedArtist)) {
     if (strippedArtist !== artist || strippedTitle !== title) {
-      return finish({ artist: strippedArtist, title: strippedTitle }, input.album ?? '');
+      return finish({ artist: strippedArtist, title: strippedTitle }, input.album ?? '', keepAlbum);
     }
   }
   return null;
 }
 
-function finish(parsed: ParsedName, knownAlbum: string): ParsedName {
+function finish(parsed: ParsedName, knownAlbum: string, keepKnown = true): ParsedName {
+  if (!keepKnown) {
+    // A soundtrack in the filename still counts. The folder or playlist tag does not.
+    const named = peelTitle(parsed.title);
+    const known = stripKnownAlbum(named.title, knownAlbum);
+    const peeled = peelTitle(known.title);
+    const album = named.album || peeled.album;
+    const next: ParsedName = { artist: parsed.artist, title: dropRepeatedArtist(parsed.artist, peeled.title) };
+    if (album) next.album = album;
+    return next;
+  }
   const known = stripKnownAlbum(parsed.title, knownAlbum);
   const peeled = peelTitle(known.title);
   const album = peeled.album || known.album;
@@ -315,27 +337,40 @@ export function adoptRecording(query: ParsedName, hits: readonly RecordingName[]
 
 type ChosenRecording = ParsedName & { recordingId: string };
 
-function pickRecording(query: ParsedName, hits: readonly RecordingName[], requireArtist: boolean): ChosenRecording | null {
+function rankRecordings(query: ParsedName, hits: readonly RecordingName[], requireArtist: boolean): ChosenRecording[] {
   const fitting = hits.filter((hit) => {
     if (requireArtist && !artistHits(hit, query.artist)) return false;
     return titleFit(query.title, hit.title) < Number.POSITIVE_INFINITY;
   });
   if (fitting.length > 0) {
-    fitting.sort((left, right) => {
+    // Compilation copies often score 100. The original recording scores lower when a
+    // featured artist is in the credit, and it is the one with the earliest release date.
+    const topScore = fitting.reduce((best, hit) => Math.max(best, hit.score), 0);
+    const pool = fitting.filter((hit) => hit.score >= topScore - 40);
+    const ranked = pool.length > 0 ? pool : fitting;
+    ranked.sort((left, right) => {
       const fit = titleFit(query.title, left.title) - titleFit(query.title, right.title);
       if (fit !== 0) return fit;
-      return byHintThenScore(query, left, right);
+      const hintLeft = artistHits(left, query.artist) ? 0 : 1;
+      const hintRight = artistHits(right, query.artist) ? 0 : 1;
+      if (hintLeft !== hintRight) return hintLeft - hintRight;
+      const dated = (left.firstReleaseDate || '9999').localeCompare(right.firstReleaseDate || '9999');
+      if (dated !== 0) return dated;
+      return right.score - left.score;
     });
-    const top = fitting[0];
-    return { artist: top.artist, title: top.title, recordingId: top.id };
+    return ranked.map((hit) => ({ artist: hit.artist, title: hit.title, recordingId: hit.id }));
   }
   const versions = hits.filter((hit) => {
     if (requireArtist && !artistHits(hit, query.artist)) return false;
     return versionBase(query.title, hit.title);
   });
-  if (versions.length === 0) return null;
+  if (versions.length === 0) return [];
   versions.sort((left, right) => byHintThenScore(query, left, right));
-  return { artist: versions[0].artist, title: query.title, recordingId: versions[0].id };
+  return versions.map((hit) => ({ artist: hit.artist, title: query.title, recordingId: hit.id }));
+}
+
+function pickRecording(query: ParsedName, hits: readonly RecordingName[], requireArtist: boolean): ChosenRecording | null {
+  return rankRecordings(query, hits, requireArtist)[0] ?? null;
 }
 
 /** Title to look up, plus the best artist hint from the tags or the filename. */
@@ -343,6 +378,7 @@ function searchCandidate(input: NameInput): ParsedName | null {
   const tagArtist = input.artist.trim();
   const rawTitle = input.title.trim();
   const knownAlbum = input.album ?? '';
+  const keepAlbum = input.folderAlbum !== true;
   const fileSplit = splitArtistTitle(stripYoutubeNoise(fileStem(input.sourceName)));
   const titleSplit = splitArtistTitle(stripYoutubeNoise(rawTitle));
   const proposed = localProposal(input);
@@ -354,12 +390,12 @@ function searchCandidate(input: NameInput): ParsedName | null {
     sameText(peelTitle(fileSplit.title).title, peelTitle(titleSplit.title).title) &&
     !sameText(tagArtist, fileSplit.artist)
   ) {
-    return finish(fileSplit, knownAlbum);
+    return finish(fileSplit, knownAlbum, keepAlbum);
   }
 
   if (titleSplit && !sameText(titleSplit.artist, tagArtist)) {
     const fileAgrees = Boolean(fileSplit && sameText(fileSplit.artist, titleSplit.artist));
-    if (untrustedArtist(tagArtist) || fileAgrees) return finish(titleSplit, knownAlbum);
+    if (untrustedArtist(tagArtist) || fileAgrees) return finish(titleSplit, knownAlbum, keepAlbum);
   }
 
   if (proposed) return proposed;
@@ -368,35 +404,61 @@ function searchCandidate(input: NameInput): ParsedName | null {
     const fileTitle = peelTitle(fileSplit.title).title;
     const tagTitle = peelTitle(stripYoutubeNoise(rawTitle)).title;
     if (tagTitle && sameText(fileTitle, tagTitle) && !sameText(fileSplit.artist, tagArtist)) {
-      return finish(fileSplit, knownAlbum);
+      return finish(fileSplit, knownAlbum, keepAlbum);
     }
   }
 
-  if (tagArtist && rawTitle) return finish({ artist: tagArtist, title: stripYoutubeNoise(rawTitle) }, knownAlbum);
-  if (fileSplit) return finish(fileSplit, knownAlbum);
+  if (tagArtist && rawTitle) return finish({ artist: tagArtist, title: stripYoutubeNoise(rawTitle) }, knownAlbum, keepAlbum);
+  if (fileSplit) return finish(fileSplit, knownAlbum, keepAlbum);
   const peeled = peelTitle(stripYoutubeNoise(rawTitle));
-  if (peeled.title) return finish({ artist: tagArtist, title: peeled.title }, knownAlbum);
+  if (peeled.title) return finish({ artist: tagArtist, title: peeled.title }, knownAlbum, keepAlbum);
   return null;
 }
 
-async function lookupRecording(local: ParsedName, deps: ArtworkDeps): Promise<ChosenRecording | null> {
+async function lookupRecordings(local: ParsedName, deps: ArtworkDeps): Promise<ChosenRecording[]> {
   // A title-only search ranks text, not the well-known recording, so the artist hint has to match.
   const trusted = Boolean(local.artist) && !untrustedArtist(local.artist);
-  if (!trusted) return null;
-  const hinted = pickRecording(local, await searchRecordingNames(local.artist, local.title, deps), true);
-  if (hinted) return hinted;
+  if (!trusted) return [];
+  const hinted = rankRecordings(local, await searchRecordingNames(local.artist, local.title, deps), true);
+  if (hinted.length > 0) return hinted;
   if (!sameText(local.artist, local.title)) {
     const flipped = { artist: local.title, title: local.artist };
-    const swapped = pickRecording(flipped, await searchRecordingNames(flipped.artist, flipped.title, deps), true);
-    if (swapped) return swapped;
+    const swapped = rankRecordings(flipped, await searchRecordingNames(flipped.artist, flipped.title, deps), true);
+    if (swapped.length > 0) return swapped;
   }
   const shorter = dropLastClause(local.title);
-  if (!shorter) return null;
-  return pickRecording(
+  if (!shorter) return [];
+  return rankRecordings(
     { artist: local.artist, title: shorter.title },
     await searchRecordingNames(local.artist, shorter.title, deps),
     true,
   );
+}
+
+const ALBUM_CANDIDATES = 4;
+
+/** The first release that is the song's own album, EP, or single. Compilations are skipped. */
+async function albumFromRecordings(
+  ranked: readonly ChosenRecording[],
+  hint: string,
+  deps: ArtworkDeps,
+): Promise<{ artist: string; title: string; album: string; failed: boolean }> {
+  const first = ranked[0];
+  let adopted = first;
+  let album = '';
+  for (const candidate of ranked.slice(0, ALBUM_CANDIDATES)) {
+    let choice: AlbumRelease | null;
+    try {
+      choice = await lookupRecordingChoice(candidate.recordingId, hint, deps);
+    } catch {
+      return { artist: first.artist, title: first.title, album: '', failed: true };
+    }
+    if (!choice || releaseIsSideCollection(choice, hint)) continue;
+    adopted = candidate;
+    album = choice.title.trim();
+    break;
+  }
+  return { artist: adopted.artist, title: adopted.title, album, failed: false };
 }
 
 function decisionFrom(local: ParsedName, name: ParsedName, outcome: NameOutcome, lookupFailed: boolean): NameDecision {
@@ -431,18 +493,19 @@ export async function resolveTrackName(input: NameInput, deps: ArtworkDeps = {})
     return { outcome: artist && title ? 'unchanged' : 'unsplit', artist, title, lookupFailed: false };
   }
   try {
-    const chosen = await lookupRecording(local, deps);
-    if (chosen) {
-      const name: ParsedName = { artist: chosen.artist, title: dropRepeatedArtist(chosen.artist, chosen.title) };
-      const catalogAlbum = await lookupRecordingAlbum(chosen.recordingId, local.album ?? '', deps);
-      const album = catalogAlbum || local.album;
+    const ranked = await lookupRecordings(local, deps);
+    if (ranked.length > 0) {
+      const found = await albumFromRecordings(ranked, local.album ?? '', deps);
+      const name: ParsedName = { artist: found.artist, title: dropRepeatedArtist(found.artist, found.title) };
+      const album = found.failed ? '' : found.album || local.album || '';
       if (album) name.album = album;
       const albumAlready = (input.album ?? '').trim();
       const albumChanged = Boolean(name.album) && name.album !== albumAlready;
+      const pending = found.failed ? { albumLookupFailed: true as const } : {};
       if (name.artist === artist && name.title === title && !albumChanged) {
-        return { outcome: 'unchanged', artist, title, lookupFailed: false };
+        return { outcome: 'unchanged', artist, title, lookupFailed: false, ...pending };
       }
-      return decisionFrom(local, name, 'confirmed', false);
+      return { ...decisionFrom(local, name, 'confirmed', false), ...pending };
     }
   } catch {
     return parsedFallback(input, true);

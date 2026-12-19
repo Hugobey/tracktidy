@@ -484,6 +484,273 @@ describe('recording confirmation', () => {
     expect(decision).toMatchObject({ outcome: 'confirmed', artist: 'Kavinsky', title: 'Nightcall', album: 'OutRun' });
   });
 
+  it('replaces a download folder with the studio album on the earliest recording', async () => {
+    const early = '3a2f5805-565f-433f-a92d-d1ac7aee6575';
+    const late = '0595fc38-b82b-4686-8dca-e32814102562';
+    const urls: string[] = [];
+    const deps: ArtworkDeps = {
+      sleep: async () => undefined,
+      now: () => 0,
+      fetch: (input) => {
+        const text = String(input);
+        urls.push(decodeURIComponent(text));
+        if (text.includes(`/recording/${early}`)) {
+          return Promise.resolve(
+            jsonResponse({
+              releases: [
+                {
+                  title: 'Nightcall',
+                  status: 'Official',
+                  date: '2010',
+                  'release-group': { 'primary-type': 'Single', 'secondary-types': [] },
+                },
+                {
+                  title: 'OutRun',
+                  status: 'Official',
+                  date: '2013-02-22',
+                  'release-group': { 'primary-type': 'Album', 'secondary-types': [] },
+                },
+              ],
+            }),
+          );
+        }
+        if (text.includes(`/recording/${late}`)) {
+          return Promise.resolve(
+            jsonResponse({
+              releases: [
+                {
+                  title: 'Electronic Music Anthology',
+                  status: 'Official',
+                  date: '2020',
+                  'release-group': { 'primary-type': 'Album', 'secondary-types': ['Compilation'] },
+                },
+              ],
+            }),
+          );
+        }
+        return Promise.resolve(
+          jsonResponse({
+            recordings: [
+              {
+                id: '11111111-2222-4333-8444-555555555555',
+                title: 'Nightcall',
+                score: 40,
+                'first-release-date': '1999-01-01',
+                'artist-credit': [{ name: 'Kavinsky' }],
+              },
+              {
+                id: late,
+                title: 'Nightcall',
+                score: 100,
+                'first-release-date': '2013-01-01',
+                'artist-credit': [{ name: 'Kavinsky' }],
+              },
+              {
+                id: early,
+                title: 'Nightcall',
+                score: 86,
+                'first-release-date': '2010-03-26',
+                'artist-credit': [{ name: 'Kavinsky', joinphrase: ' & ' }, { name: 'Lovefoxxx' }],
+              },
+            ],
+          }),
+        );
+      },
+    };
+    const decision = await resolveTrackName(
+      {
+        sourceName: 'Kavinsky - Nightcall.mp3',
+        artist: 'Kavinsky',
+        title: 'Nightcall',
+        album: 'Techno Downloads',
+        folderAlbum: true,
+      },
+      deps,
+    );
+    expect(decision).toMatchObject({
+      outcome: 'confirmed',
+      artist: 'Kavinsky & Lovefoxxx',
+      title: 'Nightcall',
+      album: 'OutRun',
+    });
+    expect(urls.some((url) => url.includes('limit=100'))).toBe(true);
+    expect(urls.some((url) => url.includes(`/recording/${early}`))).toBe(true);
+    expect(urls.some((url) => url.includes(`/recording/${late}`))).toBe(false);
+  });
+
+  it('skips a soundtrack-only recording and uses the studio album on the next one', async () => {
+    const soundtrack = '6cfc7f12-00d7-4b01-a3f3-513372243aaa';
+    const studio = 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee';
+    const deps: ArtworkDeps = {
+      sleep: async () => undefined,
+      now: () => 0,
+      fetch: (input) => {
+        const text = String(input);
+        if (text.includes(`/recording/${soundtrack}`)) {
+          return Promise.resolve(
+            jsonResponse({
+              releases: [
+                {
+                  title: 'FIFA 2005 Soundtrack',
+                  status: 'Official',
+                  date: '2004',
+                  'release-group': { 'primary-type': 'Album', 'secondary-types': ['Soundtrack'] },
+                },
+              ],
+            }),
+          );
+        }
+        if (text.includes(`/recording/${studio}`)) {
+          return Promise.resolve(
+            jsonResponse({
+              releases: [
+                {
+                  title: 'Blue Monday',
+                  status: 'Official',
+                  date: '1983-03-07',
+                  'release-group': { 'primary-type': 'Single', 'secondary-types': [] },
+                },
+                {
+                  title: 'Power, Corruption & Lies',
+                  status: 'Official',
+                  date: '1983-05-02',
+                  'release-group': { 'primary-type': 'Album', 'secondary-types': [] },
+                },
+              ],
+            }),
+          );
+        }
+        return Promise.resolve(
+          jsonResponse({
+            recordings: [
+              {
+                id: soundtrack,
+                title: 'Blue Monday',
+                score: 100,
+                'first-release-date': '1983-01-01',
+                'artist-credit': [{ name: 'New Order' }],
+              },
+              {
+                id: studio,
+                title: 'Blue Monday',
+                score: 100,
+                'first-release-date': '1983-03-07',
+                'artist-credit': [{ name: 'New Order' }],
+              },
+            ],
+          }),
+        );
+      },
+    };
+    const decision = await resolveTrackName(
+      {
+        sourceName: 'New Order - Blue Monday.mp3',
+        artist: 'New Order',
+        title: 'Blue Monday',
+        album: 'Techno Downloads',
+        folderAlbum: true,
+      },
+      deps,
+    );
+    expect(decision).toMatchObject({
+      outcome: 'confirmed',
+      artist: 'New Order',
+      title: 'Blue Monday',
+      album: 'Power, Corruption & Lies',
+    });
+  });
+
+  it('keeps the name and leaves the album open when the release lookup is busy', async () => {
+    const deps: ArtworkDeps = {
+      sleep: async () => undefined,
+      now: () => 0,
+      fetch: (input) => {
+        const text = String(input);
+        if (text.includes(`/recording/${RECORDING}`)) return Promise.resolve(new Response('', { status: 503 }));
+        return Promise.resolve(
+          jsonResponse({
+            recordings: [{ id: RECORDING, title: 'Nightcall', score: 100, 'artist-credit': [{ name: 'Kavinsky' }] }],
+          }),
+        );
+      },
+    };
+    const decision = await resolveTrackName(
+      {
+        sourceName: 'Kavinsky - Nightcall.mp3',
+        artist: 'Kavinsky',
+        title: 'Nightcall',
+        album: 'Techno Downloads',
+        folderAlbum: true,
+      },
+      deps,
+    );
+    expect(decision).toMatchObject({
+      outcome: 'unchanged',
+      artist: 'Kavinsky',
+      title: 'Nightcall',
+      lookupFailed: false,
+      albumLookupFailed: true,
+    });
+    expect(decision.album).toBeUndefined();
+  });
+
+  it('keeps a soundtrack named in the filename when the album tag is a different folder', async () => {
+    const deps: ArtworkDeps = {
+      sleep: async () => undefined,
+      now: () => 0,
+      fetch: (input) => {
+        const text = String(input);
+        if (text.includes('/recording/01234567')) {
+          return Promise.resolve(
+            jsonResponse({
+              releases: [
+                {
+                  title: 'Techno Downloads',
+                  status: 'Official',
+                  date: '2024',
+                  'release-group': { 'primary-type': 'Album', 'secondary-types': ['Compilation'] },
+                },
+                {
+                  title: 'Drive Original Movie Soundtrack',
+                  status: 'Official',
+                  date: '2011',
+                  'release-group': { 'primary-type': 'Album', 'secondary-types': ['Soundtrack'] },
+                },
+                {
+                  title: 'OutRun',
+                  status: 'Official',
+                  date: '2013-02-22',
+                  'release-group': { 'primary-type': 'Album', 'secondary-types': [] },
+                },
+              ],
+            }),
+          );
+        }
+        return Promise.resolve(
+          jsonResponse({
+            recordings: [{ id: RECORDING, title: 'Nightcall', score: 100, 'artist-credit': [{ name: 'Kavinsky' }] }],
+          }),
+        );
+      },
+    };
+    const decision = await resolveTrackName(
+      {
+        sourceName: 'Kavinsky - Nightcall (Drive Original Movie Soundtrack).mp3',
+        artist: 'Kavinsky',
+        title: 'Nightcall (Drive Original Movie Soundtrack)',
+        album: 'Techno Downloads',
+        folderAlbum: true,
+      },
+      deps,
+    );
+    expect(decision).toMatchObject({
+      outcome: 'confirmed',
+      artist: 'Kavinsky',
+      title: 'Nightcall',
+      album: 'Drive Original Movie Soundtrack',
+    });
+  });
+
   it('leaves a file with no artist and title split untouched', async () => {
     const decision = await resolveTrackName({ sourceName: 'track_04_final.mp3', artist: '', title: '' });
     expect(decision.outcome).toBe('unsplit');

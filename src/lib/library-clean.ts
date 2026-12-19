@@ -24,6 +24,10 @@ export type LibraryTrack = {
   namesMatched?: boolean;
   /** True after that pass has also looked for the album. */
   albumMatched?: boolean;
+  /** Which album research pass has finished. An older save is looked up once more. */
+  albumLookup?: number;
+  /** Download folder name when the album tag was that folder. */
+  folderLabel?: string;
 };
 
 /** Tracks a free crate can edit. Rows after this stay in the crate, blurred. */
@@ -263,16 +267,54 @@ export function libraryFieldsDiffer(fields: TrackFields, cleaned: TrackFields): 
   return WATCHED.some((key) => fields[key].trim() !== cleaned[key].trim());
 }
 
+/** Album research that knows a shared folder tag is not the release. Older saves are below this. */
+export const ALBUM_LOOKUP = 1;
+
+function normTag(value: string): string {
+  return value
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim();
+}
+
+/** Album strings written on two or more tracks. That is a download folder or a playlist name. */
+export function sharedAlbumKeys(albums: readonly string[]): Set<string> {
+  const counts = new Map<string, number>();
+  for (const album of albums) {
+    const key = normTag(album);
+    if (!key) continue;
+    counts.set(key, (counts.get(key) ?? 0) + 1);
+  }
+  const shared = new Set<string>();
+  for (const [key, count] of counts) {
+    if (count >= 2) shared.add(key);
+  }
+  return shared;
+}
+
+/** True when the album tag is the download folder, or the same playlist name on several tracks. */
+export function albumIsDownloadFolder(album: string, shared: ReadonlySet<string>, folderLabel = ''): boolean {
+  const key = normTag(album);
+  if (!key) return false;
+  if (shared.has(key)) return true;
+  const folder = normTag(folderLabel);
+  return folder.length > 0 && folder === key;
+}
+
 /**
  * Automatic Match names. A failed or still-reading row waits. An edited row keeps what was typed.
- * A finished pass stays put until Match names is clicked again. A pass from before album lookup runs once more.
+ * A finished pass stays put until Match names is clicked again. A pass from before folder-aware
+ * album research runs once more.
  */
 export function trackNeedsNameMatch(
-  row: Pick<LibraryTrack, 'namesMatched' | 'albumMatched' | 'failed' | 'skeleton' | 'fields' | 'cleaned'>,
+  row: Pick<LibraryTrack, 'namesMatched' | 'albumMatched' | 'albumLookup' | 'failed' | 'skeleton' | 'fields' | 'cleaned'>,
 ): boolean {
   if (row.failed || row.skeleton) return false;
   if (libraryFieldsDiffer(row.fields, row.cleaned)) return false;
-  return !row.namesMatched || !row.albumMatched;
+  if (!row.namesMatched || !row.albumMatched) return true;
+  return (row.albumLookup ?? 0) < ALBUM_LOOKUP;
 }
 
 export function visibleLibraryStatus(

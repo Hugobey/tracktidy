@@ -41,6 +41,8 @@ type Credit = { name?: string; joinphrase?: string; artist?: { name?: string } }
 
 type ReleaseGroup = {
   'primary-type'?: string;
+  /** Older payloads use `type` when `primary-type` is absent. */
+  type?: string;
   'secondary-types'?: string[];
 };
 
@@ -65,12 +67,14 @@ type RecordingRecord = {
   id?: string;
   title?: string;
   score?: number;
+  'first-release-date'?: string;
   'artist-credit'?: Credit[];
   releases?: ReleaseRecord[];
 };
 
 const resultCache = new Map<string, ArtworkHit[]>();
 const nameCache = new Map<string, RecordingName[]>();
+const nameInflight = new Map<string, Promise<RecordingName[]>>();
 const releaseCache = new Map<string, AlbumRelease[]>();
 const imageCache = new Map<string, Promise<{ bytes: Uint8Array; mime: ImageMime }>>();
 let queue: Promise<void> = Promise.resolve();
@@ -79,6 +83,7 @@ let nextRequestAt = 0;
 export function resetArtworkSearchForTests(): void {
   resultCache.clear();
   nameCache.clear();
+  nameInflight.clear();
   releaseCache.clear();
   imageCache.clear();
   queue = Promise.resolve();
@@ -162,6 +167,8 @@ export type RecordingName = {
   artist: string;
   credits: string[];
   score: number;
+  /** Earliest release. The original recording is the one that also sits on the studio album. */
+  firstReleaseDate?: string;
 };
 
 /**
@@ -179,11 +186,16 @@ export async function searchRecordingNames(
   const key = `${name.toLowerCase()}\n${song.toLowerCase()}`;
   const cached = nameCache.get(key);
   if (cached) return cached;
+  const pending = nameInflight.get(key);
+  if (pending) return pending;
   const lucene = name
     ? `recording:"${escapeLucene(song)}" AND artist:"${escapeLucene(name)}"`
     : `recording:"${escapeLucene(song)}"`;
-  const limit = name ? 5 : 25;
+  // Compilation copies of one song fill the first page. 100 is the search cap, so the
+  // original recording is in the set and the earliest release date can win.
+  const limit = name ? 100 : 25;
   const searchUrl = `https://musicbrainz.org/ws/2/recording?query=${encodeURIComponent(lucene)}&fmt=json&limit=${limit}`;
+  const work = (async () => {
   const found = asRecordings(await musicBrainz(searchUrl, deps)).flatMap((recording) => {
     if (typeof recording.id !== 'string' || !isUuid(recording.id)) return [];
     const credits = creditNames(recording['artist-credit']);
@@ -196,11 +208,19 @@ export async function searchRecordingNames(
       artist: label,
       credits,
       score: recording.score ?? 0,
+      firstReleaseDate: recording['first-release-date']?.trim() || undefined,
     };
     return [hit];
   });
   nameCache.set(key, found);
   return found;
+  })();
+  nameInflight.set(key, work);
+  try {
+    return await work;
+  } finally {
+    nameInflight.delete(key);
+  }
 }
 
 function albumScore(release: AlbumRelease, hint: string): number {
@@ -222,52 +242,79 @@ function albumScore(release: AlbumRelease, hint: string): number {
   return score;
 }
 
-/** Official studio album or EP. A compilation or bootleg loses to a studio album. The earliest release wins a tie. */
-export function chooseAlbumTitle(releases: readonly AlbumRelease[], hint = ''): string | null {
-  const ranked = releases
+function rankedAlbums(releases: readonly AlbumRelease[], hint: string): AlbumRelease[] {
+  return releases
     .map((release) => ({ release, score: albumScore(release, hint) }))
-    .filter((entry) => entry.release.title.trim() && entry.score > 0);
-  if (ranked.length === 0) return null;
-  ranked.sort((left, right) => {
-    if (right.score !== left.score) return right.score - left.score;
-    return (left.release.date || '9999').localeCompare(right.release.date || '9999');
-  });
-  return ranked[0].release.title.trim();
+    .filter((entry) => entry.release.title.trim() && entry.score > 0)
+    .sort((left, right) => {
+      if (right.score !== left.score) return right.score - left.score;
+      return (left.release.date || '9999').localeCompare(right.release.date || '9999');
+    })
+    .map((entry) => entry.release);
+}
+
+/** Official studio album or EP. A compilation or bootleg loses to a studio album. The earliest release wins a tie. */
+export function chooseAlbum(releases: readonly AlbumRelease[], hint = ''): AlbumRelease | null {
+  return rankedAlbums(releases, hint)[0] ?? null;
+}
+
+export function chooseAlbumTitle(releases: readonly AlbumRelease[], hint = ''): string | null {
+  return chooseAlbum(releases, hint)?.title.trim() ?? null;
+}
+
+/** A compilation, live set, or soundtrack the filename did not name. The song's own album is not one of these. */
+export function releaseIsSideCollection(release: AlbumRelease, hint: string): boolean {
+  if (release.status === 'Bootleg' || release.status === 'Pseudo-Release') return true;
+  const secondary = release.secondaryTypes ?? [];
+  if (secondary.some((type) => type === 'Compilation' || type === 'DJ-mix' || type === 'Live')) return true;
+  if (secondary.includes('Soundtrack') && !same(release.title, hint)) return true;
+  return false;
 }
 
 function asAlbumReleases(payload: unknown): AlbumRelease[] {
   return asReleases(payload).flatMap((release) => {
     const title = release.title?.trim() ?? '';
     if (!title) return [];
+    const group = release['release-group'];
     return [
       {
         title,
         status: release.status,
         date: release.date,
-        primaryType: release['release-group']?.['primary-type'],
-        secondaryTypes: release['release-group']?.['secondary-types'],
+        primaryType: group?.['primary-type'] || group?.type,
+        secondaryTypes: group?.['secondary-types'],
       },
     ];
   });
 }
 
-/** Releases for one recording. A failed lookup leaves the album unset. */
-export async function lookupRecordingAlbum(recordingId: string, hint: string, deps: ArtworkDeps = {}): Promise<string | null> {
+async function loadRecordingReleases(recordingId: string, deps: ArtworkDeps): Promise<AlbumRelease[]> {
+  const cached = releaseCache.get(recordingId);
+  if (cached) return cached;
+  const payload = await musicBrainz(
+    `https://musicbrainz.org/ws/2/recording/${recordingId}?inc=releases+release-groups&fmt=json`,
+    deps,
+  );
+  const releases = asAlbumReleases(payload);
+  releaseCache.set(recordingId, releases);
+  return releases;
+}
+
+/** Best release for one recording. A failed lookup throws so the crate can try again. */
+export async function lookupRecordingChoice(
+  recordingId: string,
+  hint: string,
+  deps: ArtworkDeps = {},
+): Promise<AlbumRelease | null> {
   if (!isUuid(recordingId)) return null;
-  let releases = releaseCache.get(recordingId);
-  if (!releases) {
-    try {
-      const payload = await musicBrainz(
-        `https://musicbrainz.org/ws/2/recording/${recordingId}?inc=releases&fmt=json`,
-        deps,
-      );
-      releases = asAlbumReleases(payload);
-    } catch {
-      return null;
-    }
-    releaseCache.set(recordingId, releases);
-  }
-  return chooseAlbumTitle(releases, hint);
+  const releases = await loadRecordingReleases(recordingId, deps);
+  return chooseAlbum(releases, hint);
+}
+
+/** Album title for one recording. A failed lookup throws so the crate can try again. */
+export async function lookupRecordingAlbum(recordingId: string, hint: string, deps: ArtworkDeps = {}): Promise<string | null> {
+  const choice = await lookupRecordingChoice(recordingId, hint, deps);
+  return choice?.title.trim() ?? null;
 }
 
 function titleMatches(recordingTitle: string, title: string, remix: string): boolean {

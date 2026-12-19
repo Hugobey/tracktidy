@@ -29,7 +29,10 @@ import {
   LIBRARY_PAGE,
   libraryFieldsDiffer,
   libraryPageTake,
+  ALBUM_LOOKUP,
+  albumIsDownloadFolder,
   matchNamesStep,
+  sharedAlbumKeys,
   trackNeedsNameMatch,
   patternReviewFields,
   trackMatchesFilter,
@@ -42,7 +45,7 @@ import {
   type MatchStepState,
 } from '../lib/library-clean.ts';
 import { DEMO_LIBRARY, LIBRARY_DESCRIPTION, LIBRARY_PATH, LIBRARY_TITLE } from '../lib/library-demo.ts';
-import { capPlaylist, filesFromDrop, PLAYLIST_LIMIT } from '../lib/library-files.ts';
+import { capPlaylist, downloadFolder, filesFromDrop, PLAYLIST_LIMIT } from '../lib/library-files.ts';
 import {
   DEFAULT_LIBRARY_TOKENS,
   libraryPatternLabel,
@@ -221,7 +224,7 @@ function cloneTrack(row: LibraryTrack): LibraryTrack {
 }
 
 /** Write a Match names result onto the row. The cleaned copy moves with it so the row stays "cleaned". */
-function withMatchedName(row: LibraryTrack, decision: NameDecision): LibraryTrack {
+function withMatchedName(row: LibraryTrack, decision: NameDecision, albumDone = true): LibraryTrack {
   const fields = { ...row.fields };
   if (decision.outcome === 'matched' || decision.outcome === 'confirmed') {
     fields.artist = decision.artist;
@@ -233,7 +236,22 @@ function withMatchedName(row: LibraryTrack, decision: NameDecision): LibraryTrac
     fields,
     cleaned: { ...row.cleaned, artist: fields.artist, title: fields.title, album: fields.album },
     namesMatched: true,
-    albumMatched: true,
+    albumMatched: albumDone ? true : row.albumMatched === true,
+    albumLookup: albumDone ? ALBUM_LOOKUP : (row.albumLookup ?? 0),
+  };
+}
+
+function crateAlbumKeys(list: readonly LibraryTrack[]): Set<string> {
+  return sharedAlbumKeys(list.filter((row) => !row.failed && !row.skeleton).map((row) => row.fields.album));
+}
+
+function matchInput(row: LibraryTrack, shared: ReadonlySet<string>) {
+  return {
+    sourceName: row.sourceName,
+    artist: row.fields.artist,
+    title: row.fields.title,
+    album: row.fields.album,
+    folderAlbum: albumIsDownloadFolder(row.fields.album, shared, row.folderLabel ?? ''),
   };
 }
 
@@ -291,6 +309,7 @@ async function readLibraryFile(file: File): Promise<LibraryTrack | string> {
     cleaned.genre = parsed.fields.genre;
     const overlay = takeEditorFields(file.name);
     const fields = overlay ? { ...cleaned, ...overlay } : cleaned;
+    const folder = downloadFolder(file);
     return {
       id: crypto.randomUUID(),
       sourceName: file.name,
@@ -307,6 +326,7 @@ async function readLibraryFile(file: File): Promise<LibraryTrack | string> {
       enterDelay: 0,
       remixFrame: parsed.remixFrame,
       fallback: parsed.fallback,
+      folderLabel: albumIsDownloadFolder(fields.album, new Set(), folder) ? folder : undefined,
     };
   } catch {
     return `${file.name} could not be read.`;
@@ -380,6 +400,9 @@ export default function LibraryPage() {
   const matchingRef = useRef(false);
   const matchGen = useRef(0);
   const matchQueued = useRef(new Set<string>());
+  const albumHold = useRef(0);
+  const albumRetry = useRef<number | null>(null);
+  const albumTries = useRef(new Map<string, number>());
   const matchChain = useRef(Promise.resolve());
   const matchJobRef = useRef<{ done: number; total: number } | null>(null);
   const scheduleMatchRef = useRef<() => void>(() => undefined);
@@ -882,9 +905,37 @@ export default function LibraryPage() {
     setMatching(running || counts.done < counts.total);
   }
 
-  /** Look up artist and title for every new or restored track that has not been matched or hand-edited. */
+  function armAlbumRetry() {
+    if (albumRetry.current !== null) return;
+    const wait = Math.max(0, albumHold.current - Date.now());
+    albumRetry.current = window.setTimeout(() => {
+      albumRetry.current = null;
+      if (Date.now() < albumHold.current) {
+        armAlbumRetry();
+        return;
+      }
+      scheduleMatchRef.current();
+    }, wait);
+  }
+
+  function noteAlbumAttempt(id: string, missed: boolean): boolean {
+    if (!missed) {
+      albumTries.current.delete(id);
+      return true;
+    }
+    const tries = (albumTries.current.get(id) ?? 0) + 1;
+    albumTries.current.set(id, tries);
+    if (tries >= 6) return true;
+    albumHold.current = Date.now() + 30000;
+    armAlbumRetry();
+    return false;
+  }
+
+  /** Look up artist, title, and album for every new or restored track that has not been matched or hand-edited. */
   function scheduleMatchNames() {
     if (!hydratedRef.current || kindRef.current !== 'files') return;
+    if (draining.current) return;
+    if (Date.now() < albumHold.current) return;
     if (matchingRef.current) return;
     const { pending } = matchScopeCounts();
     if (pending.length === 0) {
@@ -897,6 +948,7 @@ export default function LibraryPage() {
     publishMatchProgress(true);
     const job = matchChain.current.then(async () => {
       try {
+        const shared = crateAlbumKeys(rowsRef.current);
         for (const track of pending) {
           if (matchGen.current !== generation) return;
           const latest = rowsRef.current.find((row) => row.id === track.id);
@@ -905,16 +957,12 @@ export default function LibraryPage() {
             publishMatchProgress(true);
             continue;
           }
-          const decision = await resolveTrackName({
-            sourceName: latest.sourceName,
-            artist: latest.fields.artist,
-            title: latest.fields.title,
-            album: latest.fields.album,
-          });
+          const decision = await resolveTrackName(matchInput(latest, shared));
           if (matchGen.current !== generation) return;
           const current = rowsRef.current.find((row) => row.id === track.id) ?? latest;
           if (!trackNeedsNameMatch(current)) continue;
-          const named = withMatchedName(current, decision);
+          const albumDone = noteAlbumAttempt(current.id, decision.lookupFailed || decision.albumLookupFailed === true);
+          const named = withMatchedName(current, decision, albumDone);
           setRows(rowsRef.current.map((row) => (row.id === current.id ? named : row)));
           publishMatchProgress(true);
         }
@@ -1062,6 +1110,7 @@ export default function LibraryPage() {
         publishNote();
         setReading(false);
         schedulePendingAnalysis();
+        scheduleMatchRef.current();
       }
     }
   }
@@ -1203,6 +1252,10 @@ export default function LibraryPage() {
     scheduleArtRef.current();
     return undefined;
   }, [hydrated, kind, rows, queued, pro.pro]);
+
+  useEffect(() => () => {
+    if (albumRetry.current !== null) window.clearTimeout(albumRetry.current);
+  }, []);
 
   useEffect(() => {
     if (!hydrated || !pro.pro) return undefined;
@@ -1377,6 +1430,7 @@ export default function LibraryPage() {
 
   async function matchNames() {
     if (matchingRef.current) return;
+    albumHold.current = 0;
     const selectedIds = new Set(selectedRef.current);
     const openLoaded = rowsRef.current.filter((row) => !row.skeleton && !rowLocked(row.id));
     const selectedEntirePage =
@@ -1403,16 +1457,14 @@ export default function LibraryPage() {
       }
       publishMatchJob({ done: 0, total: targets.length });
       setNote(null);
+      const shared = crateAlbumKeys(rowsRef.current);
+      const albumMissed = new Set<string>();
       for (let index = 0; index < targets.length; index += 1) {
         if (matchGen.current !== gen) return;
         const row = targets[index];
-        const decision = await resolveTrackName({
-          sourceName: row.sourceName,
-          artist: row.fields.artist,
-          title: row.fields.title,
-          album: row.fields.album,
-        });
+        const decision = await resolveTrackName(matchInput(row, shared));
         if (decision.lookupFailed) counts.lookupFailed = true;
+        if (decision.lookupFailed || decision.albumLookupFailed) albumMissed.add(row.id);
         if (decision.outcome === 'unsplit') counts.unsplit += 1;
         else if (decision.outcome === 'unchanged') counts.unchanged += 1;
         else {
@@ -1430,9 +1482,16 @@ export default function LibraryPage() {
       const live = new Set(rowsRef.current.map((row) => row.id));
       const patches = new Map(edits.filter((edit) => live.has(edit.id)).map((edit) => [edit.id, edit.patch]));
       const targetIds = new Set(targets.map((row) => row.id));
-      const flagged = rowsRef.current.map((row) =>
-        targetIds.has(row.id) ? { ...row, namesMatched: true, albumMatched: true } : row,
-      );
+      const flagged = rowsRef.current.map((row) => {
+        if (!targetIds.has(row.id)) return row;
+        const albumDone = noteAlbumAttempt(row.id, albumMissed.has(row.id));
+        return {
+          ...row,
+          namesMatched: true,
+          albumMatched: albumDone ? true : row.albumMatched === true,
+          albumLookup: albumDone ? ALBUM_LOOKUP : (row.albumLookup ?? 0),
+        };
+      });
       if (flagged.some((row, index) => row !== rowsRef.current[index])) setRows(flagged);
       if (patches.size > 0) {
         remember();

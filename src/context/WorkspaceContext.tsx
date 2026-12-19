@@ -289,6 +289,8 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         buffer: row.buffer,
         namesMatched: row.namesMatched === true,
         albumMatched: row.albumMatched === true,
+        albumLookup: typeof row.albumLookup === 'number' && row.albumLookup > 0 ? row.albumLookup : 0,
+        folderLabel: row.folderLabel?.trim() || undefined,
       } satisfies CrateTrack;
     });
     return commitTracks(next);
@@ -376,6 +378,8 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       buffer: input.buffer,
       namesMatched: existing?.namesMatched === true,
       albumMatched: existing?.albumMatched === true,
+      albumLookup: typeof existing?.albumLookup === 'number' && existing.albumLookup > 0 ? existing.albumLookup : 0,
+      folderLabel: existing?.folderLabel?.trim() || undefined,
     };
     let next: CrateTrack[];
     if (kindRef.current !== 'files') {

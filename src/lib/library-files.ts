@@ -1,6 +1,28 @@
 /** How many tracks one playlist can hold in this browser. */
 export const PLAYLIST_LIMIT = 500;
 
+const downloadFolders = new WeakMap<File, string>();
+
+/** Parent directory of a dropped folder path. A bare filename has none. */
+export function folderFromPath(path: string): string {
+  const parts = path.split(/[/\\]/).filter(Boolean);
+  if (parts.length < 2) return '';
+  return parts[parts.length - 2] ?? '';
+}
+
+/** Folder a file was dropped from. Empty when the file was chosen on its own. */
+export function downloadFolder(file: File): string {
+  const marked = downloadFolders.get(file);
+  if (marked) return marked;
+  const relative = 'webkitRelativePath' in file && typeof file.webkitRelativePath === 'string' ? file.webkitRelativePath : '';
+  return folderFromPath(relative);
+}
+
+function rememberFolder(file: File, path: string): void {
+  const folder = folderFromPath(path);
+  if (folder) downloadFolders.set(file, folder);
+}
+
 type DirReader = { readEntries: (ok: (entries: FileSystemEntry[]) => void, err?: (error: DOMException) => void) => void };
 
 /** Keep the first files that still fit. `already` is tracks already in the crate. */
@@ -35,6 +57,7 @@ async function walk(entry: FileSystemEntry, into: File[]): Promise<void> {
   if (entry.isFile) {
     const fileEntry = entry as FileSystemFileEntry;
     const file = await new Promise<File>((resolve, reject) => fileEntry.file(resolve, reject));
+    rememberFolder(file, entry.fullPath);
     if (into.length < PLAYLIST_LIMIT) into.push(file);
     return;
   }
@@ -52,8 +75,15 @@ export async function filesFromDrop(transfer: DataTransfer): Promise<File[]> {
   const entries = [...transfer.items]
     .map((item) => item.webkitGetAsEntry())
     .filter((entry): entry is FileSystemEntry => Boolean(entry));
-  if (entries.length === 0) return [...transfer.files];
+  if (entries.length === 0) {
+    const picked = [...transfer.files];
+    for (const file of picked) rememberFolder(file, file.webkitRelativePath || '');
+    return picked;
+  }
   const files: File[] = [];
   for (const entry of entries) await walk(entry, files);
-  return files.length > 0 ? files : [...transfer.files];
+  if (files.length > 0) return files;
+  const picked = [...transfer.files];
+  for (const file of picked) rememberFolder(file, file.webkitRelativePath || '');
+  return picked;
 }
