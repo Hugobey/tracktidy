@@ -201,6 +201,7 @@ describe('crate editing', () => {
     expect(trackNeedsNameMatch(fresh)).toBe(true);
     expect(trackNeedsNameMatch({ ...fresh, namesMatched: true })).toBe(true);
     expect(trackNeedsNameMatch({ ...fresh, namesMatched: true, albumMatched: true })).toBe(true);
+    expect(trackNeedsNameMatch({ ...fresh, namesMatched: true, albumMatched: true, albumLookup: 1 })).toBe(true);
     expect(trackNeedsNameMatch({ ...fresh, namesMatched: true, albumMatched: true, albumLookup: ALBUM_LOOKUP })).toBe(false);
     const shared = sharedAlbumKeys(['Techno Downloads', 'techno downloads', 'OutRun']);
     expect(shared.has('techno downloads')).toBe(true);

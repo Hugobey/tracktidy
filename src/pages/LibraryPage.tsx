@@ -923,10 +923,10 @@ export default function LibraryPage() {
       albumTries.current.delete(id);
       return true;
     }
+    // A busy lookup must not lock the download-folder name in place.
     const tries = (albumTries.current.get(id) ?? 0) + 1;
     albumTries.current.set(id, tries);
-    if (tries >= 6) return true;
-    albumHold.current = Date.now() + 30000;
+    albumHold.current = Date.now() + (tries >= 6 ? 120000 : 30000);
     armAlbumRetry();
     return false;
   }

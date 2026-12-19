@@ -660,6 +660,65 @@ describe('recording confirmation', () => {
     });
   });
 
+  it('replaces a download folder when the catalog title has no mix or featured artist', async () => {
+    const urls: string[] = [];
+    const deps: ArtworkDeps = {
+      sleep: async () => undefined,
+      now: () => 0,
+      fetch: (input) => {
+        const text = decodeURIComponent(String(input));
+        urls.push(text);
+        if (text.includes(`/recording/${RECORDING}`)) {
+          return Promise.resolve(
+            jsonResponse({
+              releases: [
+                {
+                  title: 'My House',
+                  status: 'Official',
+                  date: '2018-06-29',
+                  'release-group': { 'primary-type': 'Single', 'secondary-types': [] },
+                },
+              ],
+            }),
+          );
+        }
+        if (text.includes('Original Mix')) return Promise.resolve(jsonResponse({ recordings: [] }));
+        return Promise.resolve(
+          jsonResponse({
+            recordings: [
+              {
+                id: RECORDING,
+                title: 'My House',
+                score: 100,
+                'first-release-date': '2018-06-29',
+                'artist-credit': [{ name: 'Purple Disco Machine' }],
+              },
+            ],
+          }),
+        );
+      },
+    };
+    const decision = await resolveTrackName(
+      {
+        sourceName: '025 - Purple Disco Machine - My House (Original Mix).mp3',
+        artist: 'D1gitalSound',
+        title: 'Purple Disco Machine - My House (Original Mix)',
+        album: 'Warm up',
+        folderAlbum: true,
+      },
+      deps,
+    );
+    expect(decision).toMatchObject({
+      outcome: 'confirmed',
+      artist: 'Purple Disco Machine',
+      title: 'My House (Original Mix)',
+      album: 'My House',
+    });
+    expect(urls.some((url) => url.includes('Original Mix'))).toBe(true);
+    expect(urls.some((url) => url.includes('recording:"My House"'))).toBe(true);
+    expect(decision.album).not.toBe('Warm up');
+  });
+
   it('keeps the name and leaves the album open when the release lookup is busy', async () => {
     const deps: ArtworkDeps = {
       sleep: async () => undefined,

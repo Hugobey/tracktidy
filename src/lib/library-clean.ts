@@ -267,8 +267,11 @@ export function libraryFieldsDiffer(fields: TrackFields, cleaned: TrackFields): 
   return WATCHED.some((key) => fields[key].trim() !== cleaned[key].trim());
 }
 
-/** Album research that knows a shared folder tag is not the release. Older saves are below this. */
-export const ALBUM_LOOKUP = 1;
+/**
+ * Album research that knows a shared folder tag is not the release.
+ * 2 searches the song without a trailing mix or featured artist. Older saves are below this.
+ */
+export const ALBUM_LOOKUP = 2;
 
 function normTag(value: string): string {
   return value

@@ -163,6 +163,29 @@ function dropLastClause(value: string): { title: string; dropped: string } | nul
   return { title: bracket[1].trim(), dropped };
 }
 
+function queryClause(value: string): boolean {
+  return isVersion(value) || FEATURE.test(value) || BRACKET_NOISE.test(noiseText(value)) || /\bversions?\b/i.test(value);
+}
+
+/** Song title to search. A trailing mix, edit, or featured artist is not part of the catalog title. */
+function catalogQueryTitle(title: string): string {
+  let next = title.trim();
+  for (let guard = 0; guard < 4 && next; guard += 1) {
+    const bracket = next.match(/^(.*)\s*[([【]\s*([^()[\]【】]+)\s*[)\]】]\s*$/);
+    if (bracket?.[1].trim() && queryClause(bracket[2].trim())) {
+      next = bracket[1].trim();
+      continue;
+    }
+    const tail = next.match(/^(.*)\s+[-–—|]\s+([^()[\]【】]+)$/);
+    if (tail?.[1].trim() && queryClause(tail[2].trim())) {
+      next = tail[1].trim();
+      continue;
+    }
+    break;
+  }
+  return next.replace(/\s+/g, ' ').trim();
+}
+
 export function looksDirty(value: string): boolean {
   return norm(stripYoutubeNoise(value)) !== norm(value);
 }
@@ -421,6 +444,11 @@ async function lookupRecordings(local: ParsedName, deps: ArtworkDeps): Promise<C
   if (!trusted) return [];
   const hinted = rankRecordings(local, await searchRecordingNames(local.artist, local.title, deps), true);
   if (hinted.length > 0) return hinted;
+  const base = catalogQueryTitle(local.title);
+  if (base && !sameText(base, local.title)) {
+    const broader = rankRecordings(local, await searchRecordingNames(local.artist, base, deps), true);
+    if (broader.length > 0) return broader;
+  }
   if (!sameText(local.artist, local.title)) {
     const flipped = { artist: local.title, title: local.artist };
     const swapped = rankRecordings(flipped, await searchRecordingNames(flipped.artist, flipped.title, deps), true);
@@ -435,7 +463,7 @@ async function lookupRecordings(local: ParsedName, deps: ArtworkDeps): Promise<C
   );
 }
 
-const ALBUM_CANDIDATES = 4;
+const ALBUM_CANDIDATES = 6;
 
 /** The first release that is the song's own album, EP, or single. Compilations are skipped. */
 async function albumFromRecordings(
