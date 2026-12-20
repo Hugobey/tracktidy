@@ -60,11 +60,102 @@ function escapeRegExp(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
+const GENRE_STOP = new Set(['and', 'the', 'of']);
+
+/** Short forms and spellings that do not share the dropdown words. */
+const GENRE_ALIASES: Record<string, string> = {
+  dnb: 'Drum & Bass',
+  'drum n bass': 'Drum & Bass',
+  techhouse: 'Tech House',
+  deephouse: 'Deep House',
+  afrohouse: 'Afro House',
+  'nu disco': 'Disco / Nu-Disco',
+  nudisco: 'Disco / Nu-Disco',
+  disco: 'Disco / Nu-Disco',
+  'deep tech': 'Minimal / Deep Tech',
+  deeptech: 'Minimal / Deep Tech',
+  minimal: 'Minimal / Deep Tech',
+  'minimal techno': 'Minimal / Deep Tech',
+  ukg: 'UK Garage',
+  garage: 'UK Garage',
+  rnb: 'Hip-Hop / R&B',
+  'r and b': 'Hip-Hop / R&B',
+  hiphop: 'Hip-Hop / R&B',
+  'melodic techno': 'Melodic House & Techno',
+  'melodic house': 'Melodic House & Techno',
+  'prog house': 'Progressive House',
+  progressive: 'Progressive House',
+  breakbeat: 'Breaks',
+  'break beat': 'Breaks',
+  '2 step': 'UK Garage',
+  'two step': 'UK Garage',
+  downtempo: 'Ambient / Downtempo',
+  ambient: 'Ambient / Downtempo',
+  psy: 'Psytrance',
+  'psy trance': 'Psytrance',
+  goa: 'Psytrance',
+  'baile funk': 'Latin / Baile',
+  baile: 'Latin / Baile',
+  latin: 'Latin / Baile',
+  'peak time': 'Peak Time Techno',
+  hardtechno: 'Hard Techno',
+  organichouse: 'Organic House',
+};
+
+function normalizeGenre(value: string): string {
+  return value
+    .toLowerCase()
+    .replace(/&/g, ' and ')
+    .replace(/['’]/g, '')
+    .replace(/[^a-z0-9]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function contentWords(value: string): string[] {
+  return normalizeGenre(value)
+    .split(' ')
+    .filter((word) => word.length > 1 && !GENRE_STOP.has(word));
+}
+
+/**
+ * Closest dropdown genre for a free-text tag.
+ * A weak or tied guess stays unmatched so "Electronic" is not rewritten as "Electro".
+ */
+export function bestGenreMatch(raw: string): string | null {
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  const normalized = normalizeGenre(trimmed);
+  const compact = normalized.replace(/ /g, '');
+  const exact = GENRE_OPTIONS.find((genre) => {
+    const label = normalizeGenre(genre.label);
+    return label === normalized || label.replace(/ /g, '') === compact;
+  });
+  if (exact) return exact.label;
+  const alias = GENRE_ALIASES[normalized] ?? GENRE_ALIASES[compact];
+  if (alias) return GENRE_OPTIONS.find((genre) => genre.label === alias)?.label ?? null;
+
+  const inputWords = new Set(contentWords(trimmed));
+  if (inputWords.size === 0) return null;
+  const scores = GENRE_OPTIONS.flatMap((genre) => {
+    const words = contentWords(genre.label);
+    const matched = words.filter((word) => inputWords.has(word)).length;
+    if (matched === 0 || words.length === 0) return [];
+    return [{ label: genre.label, matched, total: words.length, full: matched === words.length }];
+  });
+  if (scores.length === 0) return null;
+  scores.sort((a, b) => b.matched - a.matched || Number(b.full) - Number(a.full) || a.total - b.total);
+  const best = scores[0];
+  const rival = scores[1];
+  if (!best.full && rival && rival.matched === best.matched && !rival.full) return null;
+  if (!best.full && best.matched < 2) return null;
+  return best.label;
+}
+
 function canonicalLabel(value: string): string {
   const trimmed = value.trim().replace(/\s+/g, ' ');
   if (!trimmed) return '';
-  const known = GENRE_OPTIONS.find((genre) => genre.label.toLowerCase() === trimmed.toLowerCase());
-  return known ? known.label : trimmed;
+  return bestGenreMatch(trimmed) ?? trimmed;
 }
 
 function protectKnownPhrases(raw: string): { text: string; holds: string[] } {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { inferGenreTags, parseGenreTags, settleGenre } from '../src/constants/genres.ts';
+import { bestGenreMatch, inferGenreTags, parseGenreTags, settleGenre } from '../src/constants/genres.ts';
 
 describe('genre tags', () => {
   it('splits delimited TCON values and keeps known phrases intact', () => {
@@ -22,5 +22,17 @@ describe('genre tags', () => {
       'Deep House;Afro House',
     );
     expect(settleGenre('Breaks;Electro', { filename: 'techno.mp3' })).toBe('Breaks;Electro');
+  });
+
+  it('fits a free-text genre to the closest dropdown label', () => {
+    expect(bestGenreMatch('French House')).toBe('House');
+    expect(bestGenreMatch('tech-house')).toBe('Tech House');
+    expect(bestGenreMatch('DnB')).toBe('Drum & Bass');
+    expect(bestGenreMatch('melodic techno')).toBe('Melodic House & Techno');
+    expect(bestGenreMatch('nu disco')).toBe('Disco / Nu-Disco');
+    expect(bestGenreMatch('Electronic')).toBeNull();
+    expect(bestGenreMatch('Dance')).toBeNull();
+    expect(parseGenreTags('French House; DnB; Electronic')).toEqual(['House', 'Drum & Bass', 'Electronic']);
+    expect(settleGenre('Soulful House')).toBe('House');
   });
 });
