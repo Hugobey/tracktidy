@@ -2493,29 +2493,6 @@ input:focus {
   color: #7aa2ff;
 }
 
-.pro-perk-line {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-}
-
-.pro-perk-note { color: rgba(244, 247, 251, 0.5); }
-
-.pro-new {
-  display: inline-flex;
-  align-items: center;
-  padding: 3px 8px;
-  border-radius: 999px;
-  background: rgba(10, 14, 24, 0.55);
-  border: 1px solid rgba(180, 198, 255, 0.35);
-  color: #d7e2ff;
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  line-height: 1.2;
-}
-
 .pro-signup {
   width: 100%;
   height: 54px;
@@ -2685,8 +2662,7 @@ input:focus {
 
   .pro-upgrade .pro-kicker { color: #9eb6ff; }
 
-  .pro-upgrade .pro-price-term,
-  .pro-upgrade .pro-perk-note { color: rgba(244, 247, 251, 0.5); }
+  .pro-upgrade .pro-price-term { color: rgba(244, 247, 251, 0.5); }
 
   .pro-upgrade .pro-restore { border-top-color: rgba(255, 255, 255, 0.12); }
 

@@ -123,14 +123,6 @@ export function UpgradeModal() {
               <span>{perk}</span>
             </li>
           ))}
-          <li>
-            <CheckIcon />
-            <span className="pro-perk-line">
-              {PRO_COPY.perkDup}
-              <span className="pro-perk-note"> · {PRO_COPY.perkDupExtra}</span>
-              <span className="pro-new">{PRO_COPY.perkNew}</span>
-            </span>
-          </li>
         </ul>
 
         <button className="btn pro-signup" type="button" disabled={payBusy} onClick={() => void pay()}>

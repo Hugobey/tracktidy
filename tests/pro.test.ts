@@ -67,7 +67,7 @@ describe('pro copy', () => {
     expect(PRO_COPY.modalBody).toBe('One payment unlocks Track Tidy Pro on this browser.');
     expect(PRO_COPY.price).toBe('$4.99');
     expect(PRO_COPY.priceTerm).toBe('/ month');
-    expect(PRO_COPY.signup).toBe('Sign up to go Pro');
+    expect(PRO_COPY.signup).toBe('Get lifetime access');
     expect(PRO_COPY.active).toBe('Track Tidy Pro');
     expect(PRO_COPY.freePreview).toBe('Free Preview');
     expect(PRO_COPY.checkoutToast).toBe('Payment confirmed. Track Tidy Pro Lifetime is unlocked.');
@@ -77,9 +77,6 @@ describe('pro copy', () => {
     expect(PRO_COPY.perkSort).toBe('Split by genre, sort by folders, build playlists');
     expect(PRO_COPY.perkDj).toBe('Works with any DJ software: Rekordbox, Serato, Virtual DJ & more');
     expect(PRO_COPY.perkCancel).toBe('Cancel anytime');
-    expect(PRO_COPY.perkDup).toBe('Find Duplicates');
-    expect(PRO_COPY.perkDupExtra).toBe('$1.49/mo extra');
-    expect(PRO_COPY.perkNew).toBe('NEW');
     expect(PRO_COPY.emailPlaceholder).toBe('dj@example.com');
     expect(PRO_COPY.checkout).toBe('Continue to Checkout');
     expect(PRO_COPY.restoreLabel).toBe('Already upgraded? Restore with your email');
