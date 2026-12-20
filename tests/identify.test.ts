@@ -601,6 +601,96 @@ describe('recording confirmation', () => {
     expect(decision.genre).toBe('House');
   });
 
+  it('reads a tag when the recording genre list is empty and still keeps the album', async () => {
+    const urls: string[] = [];
+    const deps: ArtworkDeps = {
+      sleep: async () => undefined,
+      now: () => 0,
+      fetch: (input) => {
+        const text = String(input);
+        urls.push(text);
+        if (text.includes('/recording/01234567')) {
+          return Promise.resolve(
+            jsonResponse({
+              genres: [],
+              tags: [
+                { name: 'electronic', count: 9 },
+                { name: 'tech house', count: 4 },
+              ],
+              releases: [
+                {
+                  title: 'OutRun',
+                  status: 'Official',
+                  date: '2013-02-22',
+                  'release-group': {
+                    id: 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee',
+                    'primary-type': 'Album',
+                    'secondary-types': [],
+                  },
+                },
+              ],
+            }),
+          );
+        }
+        return Promise.resolve(
+          jsonResponse({
+            recordings: [{ id: RECORDING, title: 'Nightcall', score: 100, 'artist-credit': [{ name: 'Kavinsky' }] }],
+          }),
+        );
+      },
+    };
+    const decision = await resolveTrackName(
+      { sourceName: 'Kavinsky - Nightcall.mp3', artist: 'Kavinsky', title: 'Nightcall' },
+      deps,
+    );
+    expect(decision).toMatchObject({ outcome: 'confirmed', album: 'OutRun', genre: 'Tech House' });
+    expect(urls.some((url) => url.includes('/release-group/'))).toBe(false);
+  });
+
+  it('keeps the matched album when the album genre request fails', async () => {
+    const group = 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee';
+    const deps: ArtworkDeps = {
+      sleep: async () => undefined,
+      now: () => 0,
+      fetch: (input) => {
+        const text = String(input);
+        if (text.includes(`/release-group/${group}`)) return Promise.resolve(jsonResponse({ error: 'busy' }, 503));
+        if (text.includes('/recording/01234567')) {
+          return Promise.resolve(
+            jsonResponse({
+              genres: [],
+              tags: [{ name: 'electronic', count: 3 }],
+              releases: [
+                {
+                  title: 'OutRun',
+                  status: 'Official',
+                  date: '2013-02-22',
+                  'release-group': { id: group, 'primary-type': 'Album', 'secondary-types': [] },
+                },
+              ],
+            }),
+          );
+        }
+        return Promise.resolve(
+          jsonResponse({
+            recordings: [{ id: RECORDING, title: 'Nightcall', score: 100, 'artist-credit': [{ name: 'Kavinsky' }] }],
+          }),
+        );
+      },
+    };
+    const decision = await resolveTrackName(
+      {
+        sourceName: 'Kavinsky - Nightcall.mp3',
+        artist: 'Kavinsky',
+        title: 'Nightcall',
+        genre: 'French House',
+      },
+      deps,
+    );
+    expect(decision).toMatchObject({ album: 'OutRun', genre: 'House', lookupFailed: false });
+    expect(decision.albumLookupFailed).toBeUndefined();
+  });
+
   it('replaces a download folder with the studio album on the earliest recording', async () => {
     const early = '3a2f5805-565f-433f-a92d-d1ac7aee6575';
     const late = '0595fc38-b82b-4686-8dca-e32814102562';

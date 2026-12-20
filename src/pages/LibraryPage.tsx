@@ -1504,7 +1504,12 @@ export default function LibraryPage() {
         setRows(
           flagged.map((row) => {
             const patch = patches.get(row.id);
-            return patch ? { ...row, fields: { ...row.fields, ...patch } } : row;
+            if (!patch) return row;
+            return {
+              ...row,
+              fields: { ...row.fields, ...patch },
+              cleaned: patch.genre ? { ...row.cleaned, genre: patch.genre } : row.cleaned,
+            };
           }),
         );
       }

@@ -100,6 +100,8 @@ const GENRE_ALIASES: Record<string, string> = {
   'peak time': 'Peak Time Techno',
   hardtechno: 'Hard Techno',
   organichouse: 'Organic House',
+  'electro house': 'House',
+  electrohouse: 'House',
 };
 
 function normalizeGenre(value: string): string {
@@ -122,13 +124,49 @@ function contentWords(value: string): string[] {
  * Closest dropdown genre for a free-text tag.
  * A weak or tied guess stays unmatched so "Electronic" is not rewritten as "Electro".
  */
-/** First MusicBrainz genre that lands on a dropdown label. Higher-count tags should come first. */
-export function dropdownGenre(labels: readonly string[]): string {
+/** Broad tags. Used only when no closer dropdown genre is present. */
+const BROAD_GENRES = new Set(['Electro', 'Pop / Dance']);
+const BROAD_TAGS: Record<string, string> = {
+  electronic: 'Electro',
+  electronica: 'Electro',
+  edm: 'Electro',
+  'electronic dance music': 'Electro',
+  pop: 'Pop / Dance',
+  'dance pop': 'Pop / Dance',
+  'synth pop': 'Pop / Dance',
+  synthpop: 'Pop / Dance',
+};
+
+function refinesGenre(broader: string, narrower: string): boolean {
+  const broadWords = contentWords(broader);
+  const narrowWords = contentWords(narrower);
+  if (narrowWords.length <= broadWords.length) return false;
+  return broadWords.every((word) => narrowWords.includes(word));
+}
+
+export function genreChoice(labels: readonly string[]): { specific: string; broad: string } {
+  let specific = '';
+  let broad = '';
   for (const label of labels) {
     const match = bestGenreMatch(label);
-    if (match) return match;
+    if (match && !BROAD_GENRES.has(match)) {
+      // House counted higher still yields to Tech House when both were returned.
+      if (!specific || refinesGenre(specific, match)) specific = match;
+      continue;
+    }
+    if (!broad) {
+      const fallback = BROAD_TAGS[normalizeGenre(label)];
+      if (fallback) broad = fallback;
+      else if (match) broad = match;
+    }
   }
-  return '';
+  return { specific, broad };
+}
+
+/** One dropdown genre. A specific label wins over Electronic or Pop. */
+export function dropdownGenre(labels: readonly string[]): string {
+  const choice = genreChoice(labels);
+  return choice.specific || choice.broad;
 }
 
 export function bestGenreMatch(raw: string): string | null {

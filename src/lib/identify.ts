@@ -1,4 +1,4 @@
-import { dropdownGenre } from '../constants/genres.ts';
+import { genreChoice } from '../constants/genres.ts';
 import {
   chooseAlbum,
   lookupEntityGenres,
@@ -475,30 +475,34 @@ async function lookupRecordings(local: ParsedName, deps: ArtworkDeps): Promise<C
 
 const ALBUM_CANDIDATES = 6;
 
-/** Recording genres are often empty. The album, then the artist, carry the main genre. */
-async function mainGenre(detail: RecordingLookup, release: AlbumRelease | null, deps: ArtworkDeps): Promise<string> {
-  const direct = dropdownGenre(detail.genres);
-  if (direct) return direct;
+/** Recording style first, then the album. A failed genre request must not undo the name or the album. */
+async function mainGenre(
+  detail: RecordingLookup,
+  release: AlbumRelease | null,
+  fileGenre: string,
+  deps: ArtworkDeps,
+): Promise<string> {
+  const recording = genreChoice(detail.genres);
+  if (recording.specific) return recording.specific;
+  let album = { specific: '', broad: '' };
   if (release?.releaseGroupId) {
     try {
-      const fromAlbum = dropdownGenre(await lookupEntityGenres('release-group', release.releaseGroupId, deps));
-      if (fromAlbum) return fromAlbum;
+      album = genreChoice(await lookupEntityGenres('release-group', release.releaseGroupId, deps));
     } catch {
-      /* The name match still stands when the genre request fails. */
+      album = { specific: '', broad: '' };
     }
   }
-  if (!detail.artistId) return '';
-  try {
-    return dropdownGenre(await lookupEntityGenres('artist', detail.artistId, deps));
-  } catch {
-    return '';
-  }
+  if (album.specific) return album.specific;
+  const file = genreChoice(fileGenre ? [fileGenre] : []);
+  if (file.specific) return file.specific;
+  return recording.broad || album.broad || file.broad;
 }
 
 /** The first release that is the song's own album, EP, or single. Compilations are skipped. */
 async function albumFromRecordings(
   ranked: readonly ChosenRecording[],
   hint: string,
+  fileGenre: string,
   deps: ArtworkDeps,
 ): Promise<{ artist: string; title: string; album: string; genre: string; failed: boolean }> {
   const first = ranked[0];
@@ -528,9 +532,10 @@ async function albumFromRecordings(
   let genre = '';
   if (source) {
     try {
-      genre = await mainGenre(source, release, deps);
+      genre = await mainGenre(source, release, fileGenre, deps);
     } catch {
-      genre = dropdownGenre(source.genres);
+      const fallback = genreChoice(source.genres);
+      genre = fallback.specific || fallback.broad;
     }
   }
   return { artist: adopted.artist, title: adopted.title, album, genre, failed: false };
@@ -547,17 +552,27 @@ function decisionFrom(local: ParsedName, name: ParsedName, outcome: NameOutcome,
   };
 }
 
+function withFileGenre(decision: NameDecision, fileGenre: string | undefined): NameDecision {
+  if (decision.genre) return decision;
+  const fit = genreChoice([fileGenre ?? '']);
+  const genre = fit.specific || fit.broad;
+  return genre ? { ...decision, genre } : decision;
+}
+
 function parsedFallback(input: NameInput, lookupFailed: boolean): NameDecision {
   const artist = input.artist.trim();
   const title = input.title.trim();
   const proposed = searchCandidate(input);
   if (proposed && (proposed.artist !== artist || proposed.title !== title || proposed.album)) {
     if (sameText(proposed.artist, artist) && sameText(proposed.title, title) && !proposed.album) {
-      return { outcome: 'unchanged', artist, title, lookupFailed };
+      return withFileGenre({ outcome: 'unchanged', artist, title, lookupFailed }, input.genre);
     }
-    return decisionFrom(proposed, proposed, 'matched', lookupFailed);
+    return withFileGenre(decisionFrom(proposed, proposed, 'matched', lookupFailed), input.genre);
   }
-  return { outcome: artist && title ? 'unchanged' : 'unsplit', artist, title, lookupFailed };
+  return withFileGenre(
+    { outcome: artist && title ? 'unchanged' : 'unsplit', artist, title, lookupFailed },
+    input.genre,
+  );
 }
 
 export async function resolveTrackName(input: NameInput, deps: ArtworkDeps = {}): Promise<NameDecision> {
@@ -565,18 +580,22 @@ export async function resolveTrackName(input: NameInput, deps: ArtworkDeps = {})
   const title = input.title.trim();
   const local = searchCandidate(input);
   if (!local?.title) {
-    return { outcome: artist && title ? 'unchanged' : 'unsplit', artist, title, lookupFailed: false };
+    return withFileGenre(
+      { outcome: artist && title ? 'unchanged' : 'unsplit', artist, title, lookupFailed: false },
+      input.genre,
+    );
   }
   try {
     const ranked = await lookupRecordings(local, deps);
     if (ranked.length > 0) {
-      const found = await albumFromRecordings(ranked, local.album ?? '', deps);
+      const found = await albumFromRecordings(ranked, local.album ?? '', input.genre ?? '', deps);
       const name: ParsedName = { artist: found.artist, title: dropRepeatedArtist(found.artist, found.title) };
       const album = found.failed ? '' : found.album || local.album || '';
       if (album) name.album = album;
       const albumAlready = (input.album ?? '').trim();
       const albumChanged = Boolean(name.album) && name.album !== albumAlready;
-      const genre = found.failed ? '' : found.genre || dropdownGenre([input.genre ?? '']);
+      const fileFit = genreChoice([input.genre ?? '']);
+      const genre = (found.failed ? '' : found.genre) || fileFit.specific || fileFit.broad;
       const pending = {
         ...(found.failed ? { albumLookupFailed: true as const } : {}),
         ...(genre ? { genre } : {}),

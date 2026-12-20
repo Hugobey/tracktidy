@@ -35,6 +35,9 @@ describe('genre tags', () => {
     expect(parseGenreTags('French House; DnB; Electronic')).toEqual(['House', 'Drum & Bass', 'Electronic']);
     expect(settleGenre('Soulful House')).toBe('House');
     expect(dropdownGenre(['electronic', 'French House'])).toBe('House');
+    expect(dropdownGenre(['electronic'])).toBe('Electro');
     expect(dropdownGenre(['tech house', 'house'])).toBe('Tech House');
+    expect(dropdownGenre(['house', 'tech house'])).toBe('Tech House');
+    expect(bestGenreMatch('electro house')).toBe('House');
   });
 });

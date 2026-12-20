@@ -309,30 +309,34 @@ function primaryArtistId(payload: unknown): string {
   return artist.id;
 }
 
-function genreNames(payload: unknown): string[] {
-  if (!payload || typeof payload !== 'object' || !('genres' in payload)) return [];
-  const genres = payload.genres;
-  if (!Array.isArray(genres)) return [];
-  return genres
-    .flatMap((item) => {
-      if (!item || typeof item !== 'object' || !('name' in item)) return [];
+function styleNames(payload: unknown): string[] {
+  const record = asRecord(payload);
+  if (!record) return [];
+  const counts = new Map<string, number>();
+  for (const key of ['genres', 'tags']) {
+    const list = record[key];
+    if (!Array.isArray(list)) continue;
+    for (const item of list) {
+      if (!item || typeof item !== 'object' || !('name' in item)) continue;
       const name = item.name;
-      if (typeof name !== 'string' || !name.trim()) return [];
+      if (typeof name !== 'string' || !name.trim()) continue;
       const count = 'count' in item && typeof item.count === 'number' ? item.count : 0;
-      return [{ name: name.trim(), count }];
-    })
-    .sort((left, right) => right.count - left.count)
-    .map((item) => item.name);
+      const label = name.trim();
+      const previous = counts.get(label) ?? -1;
+      if (count > previous) counts.set(label, count);
+    }
+  }
+  return [...counts.entries()].sort((left, right) => right[1] - left[1]).map(([name]) => name);
 }
 
 async function loadRecording(recordingId: string, deps: ArtworkDeps): Promise<RecordingLookup> {
   const cached = releaseCache.get(recordingId);
   if (cached) return cached;
   const payload = await musicBrainz(
-    `https://musicbrainz.org/ws/2/recording/${recordingId}?inc=releases+release-groups+genres&fmt=json`,
+    `https://musicbrainz.org/ws/2/recording/${recordingId}?inc=releases+release-groups+genres+tags&fmt=json`,
     deps,
   );
-  const found = { releases: asAlbumReleases(payload), genres: genreNames(payload), artistId: primaryArtistId(payload) };
+  const found = { releases: asAlbumReleases(payload), genres: styleNames(payload), artistId: primaryArtistId(payload) };
   releaseCache.set(recordingId, found);
   return found;
 }
@@ -347,8 +351,8 @@ export async function lookupEntityGenres(
   const key = `${kind}:${id}`;
   const cached = entityGenreCache.get(key);
   if (cached) return cached;
-  const payload = await musicBrainz(`https://musicbrainz.org/ws/2/${kind}/${id}?inc=genres&fmt=json`, deps);
-  const names = genreNames(payload);
+  const payload = await musicBrainz(`https://musicbrainz.org/ws/2/${kind}/${id}?inc=genres+tags&fmt=json`, deps);
+  const names = styleNames(payload);
   entityGenreCache.set(key, names);
   return names;
 }
