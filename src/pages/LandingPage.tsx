@@ -162,7 +162,7 @@ export default function LandingPage() {
         <section className="hero wrap" id="top">
           <div className="hero-copy">
             <p className="kicker">For DJs, in the browser</p>
-            <h1>Your library, ready for the booth.</h1>
+            <h1>Clean your library in seconds</h1>
             <p className="lede">
               Read the tags, measure the tempo, estimate the key, and standardise the filename. Less time in the folder. More time on the set.
             </p>
