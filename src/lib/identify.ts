@@ -1,9 +1,11 @@
 import { dropdownGenre } from '../constants/genres.ts';
 import {
   chooseAlbum,
+  lookupEntityGenres,
   lookupRecordingDetail,
   releaseIsSideCollection,
   searchRecordingNames,
+  type AlbumRelease,
   type ArtworkDeps,
   type RecordingLookup,
   type RecordingName,
@@ -22,6 +24,8 @@ export type NameInput = {
   album?: string;
   /** The album tag is the download folder or a shared playlist name, not the release. */
   folderAlbum?: boolean;
+  /** Genre already written on the file. Used when MusicBrainz has no fitting genre. */
+  genre?: string;
 };
 
 export type NameOutcome = 'matched' | 'confirmed' | 'unchanged' | 'unsplit';
@@ -471,8 +475,24 @@ async function lookupRecordings(local: ParsedName, deps: ArtworkDeps): Promise<C
 
 const ALBUM_CANDIDATES = 6;
 
-function genreFromLookup(detail: RecordingLookup | null): string {
-  return dropdownGenre(detail?.genres ?? []);
+/** Recording genres are often empty. The album, then the artist, carry the main genre. */
+async function mainGenre(detail: RecordingLookup, release: AlbumRelease | null, deps: ArtworkDeps): Promise<string> {
+  const direct = dropdownGenre(detail.genres);
+  if (direct) return direct;
+  if (release?.releaseGroupId) {
+    try {
+      const fromAlbum = dropdownGenre(await lookupEntityGenres('release-group', release.releaseGroupId, deps));
+      if (fromAlbum) return fromAlbum;
+    } catch {
+      /* The name match still stands when the genre request fails. */
+    }
+  }
+  if (!detail.artistId) return '';
+  try {
+    return dropdownGenre(await lookupEntityGenres('artist', detail.artistId, deps));
+  } catch {
+    return '';
+  }
 }
 
 /** The first release that is the song's own album, EP, or single. Compilations are skipped. */
@@ -484,7 +504,9 @@ async function albumFromRecordings(
   const first = ranked[0];
   let adopted = first;
   let album = '';
-  let genre = '';
+  let adoptedDetail: RecordingLookup | null = null;
+  let adoptedRelease: AlbumRelease | null = null;
+  let firstDetail: RecordingLookup | null = null;
   for (const candidate of ranked.slice(0, ALBUM_CANDIDATES)) {
     let detail: RecordingLookup | null;
     try {
@@ -492,14 +514,24 @@ async function albumFromRecordings(
     } catch {
       return { artist: first.artist, title: first.title, album: '', genre: '', failed: true };
     }
-    const fitted = genreFromLookup(detail);
-    if (!genre) genre = fitted;
+    if (!firstDetail && detail) firstDetail = detail;
     const choice = detail ? chooseAlbum(detail.releases, hint) : null;
     if (!choice || releaseIsSideCollection(choice, hint)) continue;
     adopted = candidate;
+    adoptedDetail = detail;
+    adoptedRelease = choice;
     album = choice.title.trim();
-    genre = fitted;
     break;
+  }
+  const source = adoptedDetail ?? firstDetail;
+  const release = adoptedRelease ?? (source ? chooseAlbum(source.releases, hint) : null);
+  let genre = '';
+  if (source) {
+    try {
+      genre = await mainGenre(source, release, deps);
+    } catch {
+      genre = dropdownGenre(source.genres);
+    }
   }
   return { artist: adopted.artist, title: adopted.title, album, genre, failed: false };
 }
@@ -544,7 +576,7 @@ export async function resolveTrackName(input: NameInput, deps: ArtworkDeps = {})
       if (album) name.album = album;
       const albumAlready = (input.album ?? '').trim();
       const albumChanged = Boolean(name.album) && name.album !== albumAlready;
-      const genre = found.failed ? '' : found.genre;
+      const genre = found.failed ? '' : found.genre || dropdownGenre([input.genre ?? '']);
       const pending = {
         ...(found.failed ? { albumLookupFailed: true as const } : {}),
         ...(genre ? { genre } : {}),

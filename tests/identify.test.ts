@@ -522,6 +522,85 @@ describe('recording confirmation', () => {
     expect(decision.genre).toBe('House');
   });
 
+  it('uses the album genre when the recording itself has none', async () => {
+    const group = 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee';
+    const deps: ArtworkDeps = {
+      sleep: async () => undefined,
+      now: () => 0,
+      fetch: (input) => {
+        const text = String(input);
+        if (text.includes(`/release-group/${group}`)) {
+          return Promise.resolve(jsonResponse({ genres: [{ name: 'tech house', count: 6 }] }));
+        }
+        if (text.includes('/recording/01234567')) {
+          return Promise.resolve(
+            jsonResponse({
+              genres: [],
+              releases: [
+                {
+                  title: 'OutRun',
+                  status: 'Official',
+                  date: '2013-02-22',
+                  'release-group': { id: group, 'primary-type': 'Album', 'secondary-types': [] },
+                },
+              ],
+            }),
+          );
+        }
+        return Promise.resolve(
+          jsonResponse({
+            recordings: [{ id: RECORDING, title: 'Nightcall', score: 100, 'artist-credit': [{ name: 'Kavinsky' }] }],
+          }),
+        );
+      },
+    };
+    const decision = await resolveTrackName(
+      { sourceName: 'Kavinsky - Nightcall.mp3', artist: 'Kavinsky', title: 'Nightcall' },
+      deps,
+    );
+    expect(decision.genre).toBe('Tech House');
+  });
+
+  it('fits the genre already on the file when MusicBrainz has no genre', async () => {
+    const deps: ArtworkDeps = {
+      sleep: async () => undefined,
+      now: () => 0,
+      fetch: (input) => {
+        const text = String(input);
+        if (text.includes('/recording/01234567')) {
+          return Promise.resolve(
+            jsonResponse({
+              genres: [{ name: 'electronic', count: 9 }],
+              releases: [
+                {
+                  title: 'OutRun',
+                  status: 'Official',
+                  date: '2013-02-22',
+                  'release-group': { 'primary-type': 'Album', 'secondary-types': [] },
+                },
+              ],
+            }),
+          );
+        }
+        return Promise.resolve(
+          jsonResponse({
+            recordings: [{ id: RECORDING, title: 'Nightcall', score: 100, 'artist-credit': [{ name: 'Kavinsky' }] }],
+          }),
+        );
+      },
+    };
+    const decision = await resolveTrackName(
+      {
+        sourceName: 'Kavinsky - Nightcall.mp3',
+        artist: 'Kavinsky',
+        title: 'Nightcall',
+        genre: 'French House',
+      },
+      deps,
+    );
+    expect(decision.genre).toBe('House');
+  });
+
   it('replaces a download folder with the studio album on the earliest recording', async () => {
     const early = '3a2f5805-565f-433f-a92d-d1ac7aee6575';
     const late = '0595fc38-b82b-4686-8dca-e32814102562';

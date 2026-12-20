@@ -252,6 +252,7 @@ function matchInput(row: LibraryTrack, shared: ReadonlySet<string>) {
     artist: row.fields.artist,
     title: row.fields.title,
     album: row.fields.album,
+    genre: row.fields.genre,
     folderAlbum: albumIsDownloadFolder(row.fields.album, shared, row.folderLabel ?? ''),
   };
 }

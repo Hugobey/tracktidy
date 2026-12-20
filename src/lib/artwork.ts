@@ -40,6 +40,7 @@ const MAX_EDGE = 800;
 type Credit = { name?: string; joinphrase?: string; artist?: { name?: string } };
 
 type ReleaseGroup = {
+  id?: string;
   'primary-type'?: string;
   /** Older payloads use `type` when `primary-type` is absent. */
   type?: string;
@@ -61,12 +62,14 @@ export type AlbumRelease = {
   date?: string;
   primaryType?: string;
   secondaryTypes?: readonly string[];
+  releaseGroupId?: string;
 };
 
 export type RecordingLookup = {
   releases: AlbumRelease[];
   /** MusicBrainz genre names, highest count first. */
   genres: string[];
+  artistId: string;
 };
 
 type RecordingRecord = {
@@ -82,6 +85,7 @@ const resultCache = new Map<string, ArtworkHit[]>();
 const nameCache = new Map<string, RecordingName[]>();
 const nameInflight = new Map<string, Promise<RecordingName[]>>();
 const releaseCache = new Map<string, RecordingLookup>();
+const entityGenreCache = new Map<string, string[]>();
 const imageCache = new Map<string, Promise<{ bytes: Uint8Array; mime: ImageMime }>>();
 let queue: Promise<void> = Promise.resolve();
 let nextRequestAt = 0;
@@ -91,6 +95,7 @@ export function resetArtworkSearchForTests(): void {
   nameCache.clear();
   nameInflight.clear();
   releaseCache.clear();
+  entityGenreCache.clear();
   imageCache.clear();
   queue = Promise.resolve();
   nextRequestAt = 0;
@@ -289,9 +294,19 @@ function asAlbumReleases(payload: unknown): AlbumRelease[] {
         date: release.date,
         primaryType: group?.['primary-type'] || group?.type,
         secondaryTypes: group?.['secondary-types'],
+        releaseGroupId: group?.id,
       },
     ];
   });
+}
+
+function primaryArtistId(payload: unknown): string {
+  if (!payload || typeof payload !== 'object' || !('artist-credit' in payload)) return '';
+  const credits = payload['artist-credit'];
+  if (!Array.isArray(credits) || !credits[0] || typeof credits[0] !== 'object') return '';
+  const artist = 'artist' in credits[0] ? credits[0].artist : undefined;
+  if (!artist || typeof artist !== 'object' || !('id' in artist) || typeof artist.id !== 'string') return '';
+  return artist.id;
 }
 
 function genreNames(payload: unknown): string[] {
@@ -317,9 +332,25 @@ async function loadRecording(recordingId: string, deps: ArtworkDeps): Promise<Re
     `https://musicbrainz.org/ws/2/recording/${recordingId}?inc=releases+release-groups+genres&fmt=json`,
     deps,
   );
-  const found = { releases: asAlbumReleases(payload), genres: genreNames(payload) };
+  const found = { releases: asAlbumReleases(payload), genres: genreNames(payload), artistId: primaryArtistId(payload) };
   releaseCache.set(recordingId, found);
   return found;
+}
+
+/** Genres on a release group or an artist. Recording pages often leave this list empty. */
+export async function lookupEntityGenres(
+  kind: 'release-group' | 'artist',
+  id: string,
+  deps: ArtworkDeps = {},
+): Promise<string[]> {
+  if (!isUuid(id)) return [];
+  const key = `${kind}:${id}`;
+  const cached = entityGenreCache.get(key);
+  if (cached) return cached;
+  const payload = await musicBrainz(`https://musicbrainz.org/ws/2/${kind}/${id}?inc=genres&fmt=json`, deps);
+  const names = genreNames(payload);
+  entityGenreCache.set(key, names);
+  return names;
 }
 
 /** Releases and genres for one recording. A failed lookup throws so the crate can try again. */
