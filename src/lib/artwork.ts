@@ -451,9 +451,14 @@ function pace<T>(work: () => Promise<T>, deps: ArtworkDeps): Promise<T> {
   return run;
 }
 
-async function musicBrainz(url: string, deps: ArtworkDeps): Promise<unknown> {
+const MUSICBRAINZ_BUSY = Symbol('musicbrainz-busy');
+
+async function musicBrainz(url: string, deps: ArtworkDeps, attempt = 0): Promise<unknown> {
   const fetchImpl = deps.fetch ?? fetch;
-  return pace(async () => {
+  // A 503 comes back in a few dozen milliseconds, with Retry-After of about one second,
+  // and that body has no genre list. One paced retry of the same call reads the list.
+  // The crate does not start the next track until this call has finished.
+  const outcome = await pace(async () => {
     let response: Response;
     try {
       const headers: Record<string, string> = { Accept: 'application/json' };
@@ -466,14 +471,17 @@ async function musicBrainz(url: string, deps: ArtworkDeps): Promise<unknown> {
         'Artwork search could not reach MusicBrainz. Check the connection and try again.',
       );
     }
-    if (response.status === 503) {
-      throw new ArtworkSearchError('MusicBrainz is busy. Wait a moment and try again.');
-    }
+    if (response.status === 503) return MUSICBRAINZ_BUSY;
     if (!response.ok) {
       throw new ArtworkSearchError('MusicBrainz did not return a result. You can upload an image instead.');
     }
     return response.json() as Promise<unknown>;
   }, deps);
+  if (outcome === MUSICBRAINZ_BUSY) {
+    if (attempt === 0) return musicBrainz(url, deps, 1);
+    throw new ArtworkSearchError('MusicBrainz is busy. Wait a moment and try again.');
+  }
+  return outcome;
 }
 
 function asRecord(value: unknown): Record<string, unknown> | null {
