@@ -290,6 +290,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         namesMatched: row.namesMatched === true,
         albumMatched: row.albumMatched === true,
         albumLookup: typeof row.albumLookup === 'number' && row.albumLookup > 0 ? row.albumLookup : 0,
+        genreMatched: row.genreMatched === true,
         folderLabel: row.folderLabel?.trim() || undefined,
       } satisfies CrateTrack;
     });
@@ -379,6 +380,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       namesMatched: existing?.namesMatched === true,
       albumMatched: existing?.albumMatched === true,
       albumLookup: typeof existing?.albumLookup === 'number' && existing.albumLookup > 0 ? existing.albumLookup : 0,
+      genreMatched: existing?.genreMatched === true,
       folderLabel: existing?.folderLabel?.trim() || undefined,
     };
     let next: CrateTrack[];

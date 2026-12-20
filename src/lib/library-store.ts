@@ -17,6 +17,7 @@ export type StoredTrack = {
   namesMatched?: boolean;
   albumMatched?: boolean;
   albumLookup?: number;
+  genreMatched?: boolean;
   folderLabel?: string;
 };
 
@@ -54,6 +55,7 @@ export function packCrate(kind: StoredCrate['kind'], tokens: LibraryToken[], row
       namesMatched: row.namesMatched === true,
       albumMatched: row.albumMatched === true,
       albumLookup: typeof row.albumLookup === 'number' && row.albumLookup > 0 ? row.albumLookup : 0,
+      genreMatched: row.genreMatched === true,
       folderLabel: row.folderLabel?.trim() || undefined,
     })),
   };
@@ -78,6 +80,7 @@ export function unpackCrate(stored: StoredCrate): { kind: StoredCrate['kind']; t
       namesMatched: row.namesMatched === true,
       albumMatched: row.albumMatched === true,
       albumLookup: typeof row.albumLookup === 'number' && row.albumLookup > 0 ? row.albumLookup : 0,
+      genreMatched: row.genreMatched === true,
       folderLabel: row.folderLabel?.trim() || undefined,
     })),
   };

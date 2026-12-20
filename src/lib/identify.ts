@@ -3,6 +3,7 @@ import {
   chooseAlbum,
   lookupEntityGenres,
   lookupRecordingDetail,
+  lookupRecordingStyles,
   releaseIsSideCollection,
   searchRecordingNames,
   type AlbumRelease,
@@ -516,7 +517,14 @@ async function albumFromRecordings(
     try {
       detail = await lookupRecordingDetail(candidate.recordingId, deps);
     } catch {
-      return { artist: first.artist, title: first.title, album: '', genre: '', failed: true };
+      let genre = '';
+      try {
+        const choice = genreChoice(await lookupRecordingStyles(candidate.recordingId, deps));
+        genre = choice.specific || choice.broad;
+      } catch {
+        genre = '';
+      }
+      return { artist: first.artist, title: first.title, album: '', genre, failed: true };
     }
     if (!firstDetail && detail) firstDetail = detail;
     const choice = detail ? chooseAlbum(detail.releases, hint) : null;
@@ -595,7 +603,7 @@ export async function resolveTrackName(input: NameInput, deps: ArtworkDeps = {})
       const albumAlready = (input.album ?? '').trim();
       const albumChanged = Boolean(name.album) && name.album !== albumAlready;
       const fileFit = genreChoice([input.genre ?? '']);
-      const genre = (found.failed ? '' : found.genre) || fileFit.specific || fileFit.broad;
+      const genre = found.genre || fileFit.specific || fileFit.broad;
       const pending = {
         ...(found.failed ? { albumLookupFailed: true as const } : {}),
         ...(genre ? { genre } : {}),
@@ -609,6 +617,26 @@ export async function resolveTrackName(input: NameInput, deps: ArtworkDeps = {})
     return parsedFallback(input, true);
   }
   return parsedFallback(input, false);
+}
+
+/** Dropdown genre for a row whose name is already matched. Does not look up the album. */
+export async function resolveTrackGenre(
+  input: NameInput,
+  deps: ArtworkDeps = {},
+): Promise<{ genre: string; lookupFailed: boolean }> {
+  const fileFit = genreChoice([input.genre ?? '']);
+  const fallback = fileFit.specific || fileFit.broad;
+  const local = searchCandidate(input);
+  if (!local?.title) return { genre: fallback, lookupFailed: false };
+  try {
+    const ranked = await lookupRecordings(local, deps);
+    const top = ranked[0];
+    if (!top) return { genre: fallback, lookupFailed: false };
+    const choice = genreChoice(await lookupRecordingStyles(top.recordingId, deps));
+    return { genre: choice.specific || choice.broad || fallback, lookupFailed: false };
+  } catch {
+    return { genre: fallback, lookupFailed: true };
+  }
 }
 
 export function matchSummary(counts: MatchCounts): string {

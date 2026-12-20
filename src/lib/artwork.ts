@@ -86,6 +86,7 @@ const nameCache = new Map<string, RecordingName[]>();
 const nameInflight = new Map<string, Promise<RecordingName[]>>();
 const releaseCache = new Map<string, RecordingLookup>();
 const entityGenreCache = new Map<string, string[]>();
+const recordingStyleCache = new Map<string, string[]>();
 const imageCache = new Map<string, Promise<{ bytes: Uint8Array; mime: ImageMime }>>();
 let queue: Promise<void> = Promise.resolve();
 let nextRequestAt = 0;
@@ -96,6 +97,7 @@ export function resetArtworkSearchForTests(): void {
   nameInflight.clear();
   releaseCache.clear();
   entityGenreCache.clear();
+  recordingStyleCache.clear();
   imageCache.clear();
   queue = Promise.resolve();
   nextRequestAt = 0;
@@ -339,6 +341,22 @@ async function loadRecording(recordingId: string, deps: ArtworkDeps): Promise<Re
   const found = { releases: asAlbumReleases(payload), genres: styleNames(payload), artistId: primaryArtistId(payload) };
   releaseCache.set(recordingId, found);
   return found;
+}
+
+/** Genres and tags for one recording, without the release list. Used when the album lookup is busy. */
+export async function lookupRecordingStyles(recordingId: string, deps: ArtworkDeps = {}): Promise<string[]> {
+  if (!isUuid(recordingId)) return [];
+  const known = releaseCache.get(recordingId);
+  if (known) return known.genres;
+  const cached = recordingStyleCache.get(recordingId);
+  if (cached) return cached;
+  const payload = await musicBrainz(
+    `https://musicbrainz.org/ws/2/recording/${recordingId}?inc=genres+tags&fmt=json`,
+    deps,
+  );
+  const names = styleNames(payload);
+  recordingStyleCache.set(recordingId, names);
+  return names;
 }
 
 /** Genres on a release group or an artist. Recording pages often leave this list empty. */

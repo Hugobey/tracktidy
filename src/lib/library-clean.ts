@@ -1,3 +1,4 @@
+import { genreChoice } from '../constants/genres.ts';
 import type { WaveBand } from './audio.ts';
 import { applyTextCleanup } from './crate.ts';
 import type { FallbackPayload, TrackFields } from './types.ts';
@@ -26,6 +27,8 @@ export type LibraryTrack = {
   albumMatched?: boolean;
   /** Which album research pass has finished. An older save is looked up once more. */
   albumLookup?: number;
+  /** True after one genre lookup has finished. Stops a blank genre from being requested again. */
+  genreMatched?: boolean;
   /** Download folder name when the album tag was that folder. */
   folderLabel?: string;
 };
@@ -318,6 +321,14 @@ export function trackNeedsNameMatch(
   if (libraryFieldsDiffer(row.fields, row.cleaned)) return false;
   if (!row.namesMatched || !row.albumMatched) return true;
   return (row.albumLookup ?? 0) < ALBUM_LOOKUP;
+}
+
+/** A row whose name is already settled still needs one genre lookup when the dropdown has no specific label. */
+export function trackNeedsGenre(
+  row: Pick<LibraryTrack, 'genreMatched' | 'failed' | 'skeleton' | 'fields'>,
+): boolean {
+  if (row.failed || row.skeleton || row.genreMatched) return false;
+  return genreChoice([row.fields.genre ?? '']).specific === '';
 }
 
 export function visibleLibraryStatus(
