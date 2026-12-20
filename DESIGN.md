@@ -81,7 +81,7 @@ The page sits on the app background: blue radial washes and the faint vertical g
 - Use the four tracks already in `DEMO_LIBRARY`. Do not invent a sample crate.
 - Say tempo is measured, key is estimated, and genre comes from the tag or, if empty, from the filename, album, or comment.
 - Say MP3 only, 100 MB, original file not overwritten, audio not re-encoded, no Rekordbox or Serato sync.
-- Say Pro is $19 once for this browser: the rest of the crate, bulk edits, and a ZIP. The editor is free. The first five crate rows stay editable.
+- Say Pro is $4.99 a month: the rest of the crate, bulk edits, and a ZIP. Find Duplicates is $1.49 a month extra. The editor is free. The first five crate rows stay editable.
 - Keep `#upload` redirecting to `/app`. Do not mount a file input on `/`.
 
 ## Do not

@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import { armCheckoutReturn, PRO_COPY } from '../lib/pro.ts';
 import { stripeHostedUrl } from '../lib/stripe.ts';
 import { usePro } from './pro-context.ts';
@@ -7,7 +7,14 @@ function validEmail(value: string): boolean {
   return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value.trim());
 }
 
-const PERKS = [PRO_COPY.perkBatch, PRO_COPY.perkGrid, PRO_COPY.perkNames, PRO_COPY.perkZip] as const;
+const PERKS = [
+  PRO_COPY.perkUploads,
+  PRO_COPY.perkZip,
+  PRO_COPY.perkDetect,
+  PRO_COPY.perkSort,
+  PRO_COPY.perkDj,
+  PRO_COPY.perkCancel,
+] as const;
 
 function CheckIcon() {
   return (
@@ -27,7 +34,6 @@ function CheckIcon() {
 export function UpgradeModal() {
   const pro = usePro();
   const titleId = useId();
-  const emailRef = useRef<HTMLInputElement>(null);
   const [email, setEmail] = useState(pro.email);
   const [restoreEmail, setRestoreEmail] = useState(pro.email);
   const [note, setNote] = useState<string | null>(null);
@@ -51,7 +57,6 @@ export function UpgradeModal() {
 
   useEffect(() => {
     if (!pro.modalOpen) return undefined;
-    emailRef.current?.focus();
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== 'Escape') return;
       event.preventDefault();
@@ -104,18 +109,12 @@ export function UpgradeModal() {
         aria-labelledby={titleId}
         onMouseDown={(event) => event.stopPropagation()}
       >
-        <p className="kicker">Track Tidy Pro</p>
-        <h2 id={titleId}>{PRO_COPY.modalTitle}</h2>
+        <p className="pro-kicker" id={titleId}>Track Tidy Pro</p>
 
-        {/* Lifetime price */}
-        <div className="pro-price" aria-label="$19 lifetime">
-          <span className="pro-price-amount">$19</span>
-          <span className="pro-price-term">lifetime</span>
+        <div className="pro-price" aria-label={`${PRO_COPY.price} per month`}>
+          <span className="pro-price-amount">{PRO_COPY.price}</span>
+          <span className="pro-price-term">{PRO_COPY.priceTerm}</span>
         </div>
-
-        <p className="pro-price-sub">
-          Pay once. Own Track Tidy Pro forever.
-        </p>
 
         <ul className="pro-perks">
           {PERKS.map((perk) => (
@@ -124,25 +123,19 @@ export function UpgradeModal() {
               <span>{perk}</span>
             </li>
           ))}
+          <li>
+            <CheckIcon />
+            <span className="pro-perk-line">
+              {PRO_COPY.perkDup}
+              <span className="pro-perk-note"> · {PRO_COPY.perkDupExtra}</span>
+              <span className="pro-new">{PRO_COPY.perkNew}</span>
+            </span>
+          </li>
         </ul>
 
-        <form
-          className="pro-form"
-          onSubmit={(event) => {
-            event.preventDefault();
-            const next = email.trim();
-            if (!validEmail(next)) {
-              setNote('Enter a valid email address.');
-              return;
-            }
-            const error = pro.startCheckout(next);
-            setNote(error);
-          }}
-        >
-          <button className="btn btn-primary" type="button" disabled={payBusy} onClick={() => void pay()}>
-            {payBusy ? 'Opening checkout...' : 'Get Lifetime Access'}
-          </button>
-        </form>
+        <button className="btn pro-signup" type="button" disabled={payBusy} onClick={() => void pay()}>
+          {payBusy ? 'Opening checkout...' : PRO_COPY.signup}
+        </button>
 
         <form
           className="pro-form pro-restore"

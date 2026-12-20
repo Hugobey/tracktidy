@@ -2326,7 +2326,7 @@ input:focus {
 
 .pro-layer {
   position: fixed;
-  z-index: 70;
+  z-index: 90;
   inset: 0;
   display: grid;
   place-items: center;
@@ -2348,35 +2348,51 @@ input:focus {
 }
 
 .pro-upgrade {
-  width: min(460px, 100%);
+  width: min(440px, 100%);
   margin-inline: auto;
-  padding: 28px 26px 24px;
-  text-align: center;
+  padding: 36px 32px 28px;
+  text-align: left;
+  border-radius: 28px;
+  background:
+    radial-gradient(120% 80% at 50% -10%, rgba(57, 120, 246, 0.42), transparent 58%),
+    linear-gradient(180deg, #1a2748 0%, #141a2c 36%, #10131c 100%);
+  border: 1px solid rgba(158, 182, 255, 0.28);
+  box-shadow:
+    0 0 0 1px rgba(57, 120, 246, 0.16),
+    0 28px 80px rgba(0, 0, 0, 0.45),
+    0 0 72px rgba(57, 120, 246, 0.28);
+  color: #f4f7fb;
 }
 
-.pro-upgrade .pro-perks,
-.pro-upgrade .pro-form,
-.pro-upgrade .pro-field,
-.pro-upgrade .pro-restore,
-.pro-upgrade .pro-note { text-align: left; }
+.pro-upgrade .pro-kicker {
+  margin: 0 0 18px;
+  color: #9eb6ff;
+  font-family: var(--font-body);
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.22em;
+  text-transform: uppercase;
+}
 
 .pro-price {
   display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 0.15rem;
-  margin: 1.25rem 0 0.5rem;
-  line-height: 1;
-  text-align: center;
-  color: #ffff;
+  flex-direction: row;
+  align-items: baseline;
+  justify-content: flex-start;
+  gap: 10px;
+  margin: 0 0 28px;
+  line-height: 0.9;
+  text-align: left;
+  color: #fff;
 }
 
 .pro-price-amount {
-  font-size: 3rem;
-  font-weight: 400;          /* or whatever weight the body text uses */
-  letter-spacing: -0.03em;
-  color: #ffff;
-  /* inherits the same font-family as .pro-price-sub / body */
+  font-family: var(--font-display);
+  font-size: 72px;
+  font-weight: 700;
+  letter-spacing: -0.045em;
+  line-height: 0.9;
+  color: #fff;
 }
 
 .pro-price strong {
@@ -2389,9 +2405,9 @@ input:focus {
 }
 
 .pro-price-term {
-  font-size: 0.95rem;
+  font-size: 22px;
   font-weight: 500;
-  color: rgba(255, 255, 255, 0.55);
+  color: rgba(244, 247, 251, 0.48);
 }
 
 .pro-price-sub {
@@ -2412,8 +2428,8 @@ input:focus {
 .pro-perks {
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  margin: 16px 0 0;
+  gap: 16px;
+  margin: 0;
   padding: 0;
   list-style: none;
 }
@@ -2421,18 +2437,58 @@ input:focus {
 .pro-perks li {
   display: flex;
   align-items: flex-start;
-  gap: 10px;
-  color: #fafafa;
-  font-size: 14px;
-  line-height: 1.4;
+  gap: 12px;
+  color: rgba(244, 247, 251, 0.92);
+  font-size: 16px;
+  line-height: 1.35;
 }
 
 .pro-perks svg {
   flex: 0 0 auto;
-  width: 16px;
-  height: 16px;
+  width: 18px;
+  height: 18px;
   margin-top: 2px;
-  color: #34d399;
+  color: #7aa2ff;
+}
+
+.pro-perk-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.pro-perk-note { color: rgba(244, 247, 251, 0.5); }
+
+.pro-new {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: rgba(10, 14, 24, 0.55);
+  border: 1px solid rgba(180, 198, 255, 0.35);
+  color: #d7e2ff;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  line-height: 1.2;
+}
+
+.pro-signup {
+  width: 100%;
+  height: 54px;
+  margin-top: 28px;
+  border: 0;
+  background: linear-gradient(90deg, #6ea2ff 0%, #3978f6 58%, #2f6fe8 100%);
+  color: #fff;
+  font-size: 16px;
+  font-weight: 600;
+  box-shadow: 0 10px 28px rgba(57, 120, 246, 0.45), 0 0 24px rgba(57, 120, 246, 0.28);
+}
+
+.pro-signup:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 14px 34px rgba(57, 120, 246, 0.55);
 }
 
 .pro-modal h2,
@@ -2572,32 +2628,30 @@ input:focus {
 
 @media (prefers-color-scheme: light) {
   .pro-upgrade {
-    background: #ffffff;
-    color: #171717;
-    border-color: #e5e5e5;
+    background:
+      radial-gradient(120% 80% at 50% -10%, rgba(57, 120, 246, 0.42), transparent 58%),
+      linear-gradient(180deg, #1a2748 0%, #141a2c 36%, #10131c 100%);
+    color: #f4f7fb;
+    border-color: rgba(158, 182, 255, 0.28);
   }
 
   .pro-upgrade p,
-  .pro-upgrade .pro-note { color: #525252; }
-
-  .pro-upgrade h2,
+  .pro-upgrade .pro-note,
   .pro-upgrade .pro-perks li,
   .pro-upgrade .pro-price,
-  .pro-upgrade .pro-price strong { color: #171717; }
+  .pro-upgrade .pro-price-amount { color: #f4f7fb; }
 
-  .pro-upgrade .pro-price {
-    background: transparent;
-    border-color: transparent;
-  }
+  .pro-upgrade .pro-kicker { color: #9eb6ff; }
 
-  .pro-upgrade .pro-price-term { color: #525252; }
+  .pro-upgrade .pro-price-term,
+  .pro-upgrade .pro-perk-note { color: rgba(244, 247, 251, 0.5); }
 
-  .pro-upgrade .pro-restore { border-top-color: #e5e5e5; }
+  .pro-upgrade .pro-restore { border-top-color: rgba(255, 255, 255, 0.12); }
 
   .pro-upgrade input {
-    background: #fafafa;
-    color: #171717;
-    border-color: #d4d4d4;
+    background: rgba(255, 255, 255, 0.06);
+    color: #f4f7fb;
+    border-color: rgba(255, 255, 255, 0.16);
   }
 }
 

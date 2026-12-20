@@ -38,7 +38,7 @@ export const LANDING_FAQ = [
   },
   {
     q: 'Is TrackTidy free?',
-    a: 'The editor for one MP3 is free. In the crate, the first 5 tracks stay editable. Further tracks stay locked until Track Tidy Pro. Pro is a one-time $19 payment for this browser. It opens the rest of the crate, bulk edits, and a ZIP of the cleaned files.',
+    a: 'The editor for one MP3 is free. In the crate, the first 5 tracks stay editable. Further tracks stay locked until Track Tidy Pro. Pro is $4.99 a month. It opens the rest of the crate, bulk edits, and a ZIP of the cleaned files. Find Duplicates is $1.49 a month extra.',
   },
   {
     q: 'Are my music files uploaded to a server?',
