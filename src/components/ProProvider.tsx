@@ -19,6 +19,7 @@ import { trackEvent } from '../lib/analytics.ts';
 import { identifyPostHogUser, resetPostHogIdentity } from '../lib/posthog-client.ts';
 import { ProContext, type ProContextValue } from './pro-context.ts';
 import { ProBanner } from './ProBanner.tsx';
+import { LocalPlanSwitch } from './LocalPlanSwitch.tsx';
 import { UpgradeModal } from './UpgradeModal.tsx';
 
 export function ProProvider({ children }: { children: ReactNode }) {
@@ -140,6 +141,7 @@ export function ProProvider({ children }: { children: ReactNode }) {
       {children}
       <ProBanner />
       <UpgradeModal />
+      <LocalPlanSwitch />
     </ProContext.Provider>
   );
 }

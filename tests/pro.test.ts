@@ -23,7 +23,9 @@ import {
   isCheckoutSessionId,
   nudgeVisible,
   libraryLockedNote,
+  clearProLicense,
   readProSnapshot,
+  setLocalDevPlan,
   recordCompletedProcess,
 } from '../src/lib/pro.ts';
 import { stripeHostedUrl, stripePaymentUrl } from '../src/lib/stripe.ts';
@@ -102,6 +104,7 @@ describe('pro copy', () => {
       'src/components/GenreSelector.tsx',
       'src/components/ProNudge.tsx',
       'src/components/ProAccount.tsx',
+      'src/components/LocalPlanSwitch.tsx',
       'src/components/CrateGrid.tsx',
       'src/components/ProProvider.tsx',
       'src/components/ProBanner.tsx',
@@ -369,15 +372,32 @@ describe('pro storage', () => {
     expect(session.getItem('tt_crate_open')).toBe('1');
   });
 
-  it('unlocks Pro on the local dev server without storing a flag', () => {
+  it('unlocks Pro on the local dev server and lets that preview switch to free', () => {
     const local = memory();
     const session = memory();
     vi.stubGlobal('window', { location: { hostname: 'localhost' } });
-    expect(readProSnapshot(local, session).pro).toBe(true);
-    expect(local.getItem('tt_user_pro')).toBeNull();
-    vi.stubGlobal('window', { location: { hostname: 'www.track-tidy.com' } });
-    expect(readProSnapshot(local, session).pro).toBe(false);
-    vi.unstubAllGlobals();
+    try {
+      expect(readProSnapshot(local, session).pro).toBe(true);
+      expect(local.getItem('tt_user_pro')).toBeNull();
+      setLocalDevPlan('free', local);
+      expect(readProSnapshot(local, session).pro).toBe(false);
+      local.setItem('tt_user_pro', 'true');
+      expect(readProSnapshot(local, session).pro).toBe(false);
+      clearProLicense(local);
+      expect(local.getItem('tt_user_pro')).toBeNull();
+      expect(local.getItem('tt_dev_plan')).toBe('free');
+      expect(readProSnapshot(local, session).pro).toBe(false);
+      setLocalDevPlan('pro', local);
+      expect(readProSnapshot(local, session).pro).toBe(true);
+      vi.stubGlobal('window', { location: { hostname: 'www.track-tidy.com' } });
+      local.setItem('tt_dev_plan', 'free');
+      local.removeItem('tt_user_pro');
+      expect(readProSnapshot(local, session).pro).toBe(false);
+      local.setItem('tt_user_pro', 'true');
+      expect(readProSnapshot(local, session).pro).toBe(true);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it('turns the local crate Pro when Stripe returns to /pro after checkout', () => {

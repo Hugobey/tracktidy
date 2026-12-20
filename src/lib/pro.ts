@@ -11,6 +11,8 @@ export const LIBRARY_ENTRY_KEY = 'tt_library_entry';
 export const CHECKOUT_TOAST_KEY = 'tt_checkout_toast';
 /** Set just before leaving for Stripe. The demo Payment Link returns to `/pro` with no query. */
 export const CHECKOUT_PENDING_KEY = 'tt_checkout_pending';
+/** Local Vite only. `free` turns off the automatic Pro preview. Absent stays Pro. */
+export const DEV_PLAN_KEY = 'tt_dev_plan';
 const CHECKOUT_PENDING_MS = 2 * 60 * 60 * 1000;
 
 /** Session flag for the free multi-track nudge. Never show this string. */
@@ -179,7 +181,7 @@ export function readProSnapshot(
   const licenseKey = local?.getItem(LICENSE_KEY)?.trim() ?? '';
   const flagged = local?.getItem(PRO_FLAG_KEY) === 'true';
   return {
-    pro: flagged || devLocalPro(),
+    pro: resolvePro(flagged, local),
     email: local?.getItem(EMAIL_KEY)?.trim() ?? '',
     licenseKey,
     instanceId: local?.getItem(INSTANCE_ID_KEY)?.trim() ?? '',
@@ -193,8 +195,19 @@ export function setProEnabled(on: boolean, storage: Store | null = browserStore(
   try {
     if (on) storage?.setItem(PRO_FLAG_KEY, 'true');
     else storage?.removeItem(PRO_FLAG_KEY);
+    if (on && isLocalDev()) storage?.setItem(DEV_PLAN_KEY, 'pro');
   } catch {
     /* Private mode can reject storage. This page still updates until reload. */
+  }
+  if (storage === browserStore('local')) notifyProChange();
+}
+
+/** Switches the local Vite preview between Pro and free. Production ignores the key. */
+export function setLocalDevPlan(plan: 'pro' | 'free', storage: Store | null = browserStore('local')): void {
+  try {
+    storage?.setItem(DEV_PLAN_KEY, plan);
+  } catch {
+    /* The header can still show the last plan until refresh. */
   }
   if (storage === browserStore('local')) notifyProChange();
 }
@@ -303,10 +316,15 @@ function localDemoHost(hostname: string): boolean {
   return hostname === 'localhost' || hostname === '127.0.0.1' || hostname === '[::1]' || hostname === '::1';
 }
 
-/** The Vite dev server on this machine is Pro. A production build stays on the paid flag. */
-function devLocalPro(): boolean {
-  if (!import.meta.env.DEV || typeof window === 'undefined') return false;
-  return localDemoHost(window.location.hostname);
+export function isLocalDev(hostname = typeof window === 'undefined' ? '' : window.location.hostname): boolean {
+  return Boolean(import.meta.env.DEV) && localDemoHost(hostname);
+}
+
+/** Local Vite starts on Pro. `tt_dev_plan=free` turns that preview off. A production build uses the paid flag only. */
+function resolvePro(flagged: boolean, local: Store | null): boolean {
+  if (!isLocalDev()) return flagged;
+  if (local?.getItem(DEV_PLAN_KEY) === 'free') return false;
+  return true;
 }
 
 /**
@@ -435,6 +453,7 @@ export function clearProLicense(storage: Store | null = browserStore('local')): 
     storage?.removeItem(LICENSE_KEY);
     storage?.removeItem(INSTANCE_ID_KEY);
     storage?.removeItem(EMAIL_KEY);
+    if (isLocalDev()) storage?.setItem(DEV_PLAN_KEY, 'free');
   } catch {
     /* The in-memory screen still closes Pro for this click. */
   }
