@@ -63,6 +63,12 @@ export type AlbumRelease = {
   secondaryTypes?: readonly string[];
 };
 
+export type RecordingLookup = {
+  releases: AlbumRelease[];
+  /** MusicBrainz genre names, highest count first. */
+  genres: string[];
+};
+
 type RecordingRecord = {
   id?: string;
   title?: string;
@@ -75,7 +81,7 @@ type RecordingRecord = {
 const resultCache = new Map<string, ArtworkHit[]>();
 const nameCache = new Map<string, RecordingName[]>();
 const nameInflight = new Map<string, Promise<RecordingName[]>>();
-const releaseCache = new Map<string, AlbumRelease[]>();
+const releaseCache = new Map<string, RecordingLookup>();
 const imageCache = new Map<string, Promise<{ bytes: Uint8Array; mime: ImageMime }>>();
 let queue: Promise<void> = Promise.resolve();
 let nextRequestAt = 0;
@@ -288,16 +294,41 @@ function asAlbumReleases(payload: unknown): AlbumRelease[] {
   });
 }
 
-async function loadRecordingReleases(recordingId: string, deps: ArtworkDeps): Promise<AlbumRelease[]> {
+function genreNames(payload: unknown): string[] {
+  if (!payload || typeof payload !== 'object' || !('genres' in payload)) return [];
+  const genres = payload.genres;
+  if (!Array.isArray(genres)) return [];
+  return genres
+    .flatMap((item) => {
+      if (!item || typeof item !== 'object' || !('name' in item)) return [];
+      const name = item.name;
+      if (typeof name !== 'string' || !name.trim()) return [];
+      const count = 'count' in item && typeof item.count === 'number' ? item.count : 0;
+      return [{ name: name.trim(), count }];
+    })
+    .sort((left, right) => right.count - left.count)
+    .map((item) => item.name);
+}
+
+async function loadRecording(recordingId: string, deps: ArtworkDeps): Promise<RecordingLookup> {
   const cached = releaseCache.get(recordingId);
   if (cached) return cached;
   const payload = await musicBrainz(
-    `https://musicbrainz.org/ws/2/recording/${recordingId}?inc=releases+release-groups&fmt=json`,
+    `https://musicbrainz.org/ws/2/recording/${recordingId}?inc=releases+release-groups+genres&fmt=json`,
     deps,
   );
-  const releases = asAlbumReleases(payload);
-  releaseCache.set(recordingId, releases);
-  return releases;
+  const found = { releases: asAlbumReleases(payload), genres: genreNames(payload) };
+  releaseCache.set(recordingId, found);
+  return found;
+}
+
+/** Releases and genres for one recording. A failed lookup throws so the crate can try again. */
+export async function lookupRecordingDetail(
+  recordingId: string,
+  deps: ArtworkDeps = {},
+): Promise<RecordingLookup | null> {
+  if (!isUuid(recordingId)) return null;
+  return loadRecording(recordingId, deps);
 }
 
 /** Best release for one recording. A failed lookup throws so the crate can try again. */
@@ -306,9 +337,9 @@ export async function lookupRecordingChoice(
   hint: string,
   deps: ArtworkDeps = {},
 ): Promise<AlbumRelease | null> {
-  if (!isUuid(recordingId)) return null;
-  const releases = await loadRecordingReleases(recordingId, deps);
-  return chooseAlbum(releases, hint);
+  const detail = await lookupRecordingDetail(recordingId, deps);
+  if (!detail) return null;
+  return chooseAlbum(detail.releases, hint);
 }
 
 /** Album title for one recording. A failed lookup throws so the crate can try again. */

@@ -231,10 +231,11 @@ function withMatchedName(row: LibraryTrack, decision: NameDecision, albumDone = 
     fields.title = decision.title;
     if (decision.album && decision.album !== row.fields.album) fields.album = decision.album;
   }
+  if (decision.genre && decision.genre !== row.fields.genre) fields.genre = decision.genre;
   return {
     ...row,
     fields,
-    cleaned: { ...row.cleaned, artist: fields.artist, title: fields.title, album: fields.album },
+    cleaned: { ...row.cleaned, artist: fields.artist, title: fields.title, album: fields.album, genre: fields.genre },
     namesMatched: true,
     albumMatched: albumDone ? true : row.albumMatched === true,
     albumLookup: albumDone ? ALBUM_LOOKUP : (row.albumLookup ?? 0),
@@ -1440,8 +1441,8 @@ export default function LibraryPage() {
     matchGen.current = gen;
     matchingRef.current = true;
     setMatching(true);
-    const counts: MatchCounts = { matched: 0, confirmed: 0, unsplit: 0, unchanged: 0, lookupFailed: false };
-    const edits: { id: string; patch: { artist?: string; title?: string; album?: string } }[] = [];
+    const counts: MatchCounts = { matched: 0, confirmed: 0, unsplit: 0, unchanged: 0, lookupFailed: false, genre: 0 };
+    const edits: { id: string; patch: { artist?: string; title?: string; album?: string; genre?: string } }[] = [];
     try {
       if (useAll && proRef.current && queueRef.current.length > 0) {
         const loaded = await readRemainingQueue();
@@ -1465,17 +1466,21 @@ export default function LibraryPage() {
         const decision = await resolveTrackName(matchInput(row, shared));
         if (decision.lookupFailed) counts.lookupFailed = true;
         if (decision.lookupFailed || decision.albumLookupFailed) albumMissed.add(row.id);
+        const patch: { artist?: string; title?: string; album?: string; genre?: string } = {};
         if (decision.outcome === 'unsplit') counts.unsplit += 1;
         else if (decision.outcome === 'unchanged') counts.unchanged += 1;
         else {
           counts.matched += 1;
           if (decision.outcome === 'confirmed') counts.confirmed += 1;
-          const patch: { artist?: string; title?: string; album?: string } = {};
           if (decision.artist !== row.fields.artist) patch.artist = decision.artist;
           if (decision.title !== row.fields.title) patch.title = decision.title;
           if (decision.album && decision.album !== row.fields.album) patch.album = decision.album;
-          if (patch.artist || patch.title || patch.album) edits.push({ id: row.id, patch });
         }
+        if (decision.genre && decision.genre !== row.fields.genre) {
+          patch.genre = decision.genre;
+          counts.genre = (counts.genre ?? 0) + 1;
+        }
+        if (patch.artist || patch.title || patch.album || patch.genre) edits.push({ id: row.id, patch });
         publishMatchJob({ done: index + 1, total: targets.length });
       }
       if (matchGen.current !== gen) return;

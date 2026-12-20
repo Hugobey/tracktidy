@@ -122,6 +122,15 @@ function contentWords(value: string): string[] {
  * Closest dropdown genre for a free-text tag.
  * A weak or tied guess stays unmatched so "Electronic" is not rewritten as "Electro".
  */
+/** First MusicBrainz genre that lands on a dropdown label. Higher-count tags should come first. */
+export function dropdownGenre(labels: readonly string[]): string {
+  for (const label of labels) {
+    const match = bestGenreMatch(label);
+    if (match) return match;
+  }
+  return '';
+}
+
 export function bestGenreMatch(raw: string): string | null {
   const trimmed = raw.trim();
   if (!trimmed) return null;

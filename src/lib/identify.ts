@@ -1,9 +1,11 @@
+import { dropdownGenre } from '../constants/genres.ts';
 import {
-  lookupRecordingChoice,
+  chooseAlbum,
+  lookupRecordingDetail,
   releaseIsSideCollection,
   searchRecordingNames,
-  type AlbumRelease,
   type ArtworkDeps,
+  type RecordingLookup,
   type RecordingName,
 } from './artwork.ts';
 
@@ -29,6 +31,8 @@ export type NameDecision = ParsedName & {
   lookupFailed: boolean;
   /** The release lookup did not finish. The artist and title can still be confirmed. */
   albumLookupFailed?: boolean;
+  /** Dropdown genre taken from the MusicBrainz recording. Empty when none of its genres fit. */
+  genre?: string;
 };
 
 export type MatchCounts = {
@@ -37,6 +41,8 @@ export type MatchCounts = {
   unsplit: number;
   unchanged: number;
   lookupFailed: boolean;
+  /** Tracks whose genre was filled from the matched recording. */
+  genre?: number;
 };
 
 /** Bracket tags YouTube adds around a real title. Musical versions such as Extended Mix stay. */
@@ -465,28 +471,37 @@ async function lookupRecordings(local: ParsedName, deps: ArtworkDeps): Promise<C
 
 const ALBUM_CANDIDATES = 6;
 
+function genreFromLookup(detail: RecordingLookup | null): string {
+  return dropdownGenre(detail?.genres ?? []);
+}
+
 /** The first release that is the song's own album, EP, or single. Compilations are skipped. */
 async function albumFromRecordings(
   ranked: readonly ChosenRecording[],
   hint: string,
   deps: ArtworkDeps,
-): Promise<{ artist: string; title: string; album: string; failed: boolean }> {
+): Promise<{ artist: string; title: string; album: string; genre: string; failed: boolean }> {
   const first = ranked[0];
   let adopted = first;
   let album = '';
+  let genre = '';
   for (const candidate of ranked.slice(0, ALBUM_CANDIDATES)) {
-    let choice: AlbumRelease | null;
+    let detail: RecordingLookup | null;
     try {
-      choice = await lookupRecordingChoice(candidate.recordingId, hint, deps);
+      detail = await lookupRecordingDetail(candidate.recordingId, deps);
     } catch {
-      return { artist: first.artist, title: first.title, album: '', failed: true };
+      return { artist: first.artist, title: first.title, album: '', genre: '', failed: true };
     }
+    const fitted = genreFromLookup(detail);
+    if (!genre) genre = fitted;
+    const choice = detail ? chooseAlbum(detail.releases, hint) : null;
     if (!choice || releaseIsSideCollection(choice, hint)) continue;
     adopted = candidate;
     album = choice.title.trim();
+    genre = fitted;
     break;
   }
-  return { artist: adopted.artist, title: adopted.title, album, failed: false };
+  return { artist: adopted.artist, title: adopted.title, album, genre, failed: false };
 }
 
 function decisionFrom(local: ParsedName, name: ParsedName, outcome: NameOutcome, lookupFailed: boolean): NameDecision {
@@ -529,7 +544,11 @@ export async function resolveTrackName(input: NameInput, deps: ArtworkDeps = {})
       if (album) name.album = album;
       const albumAlready = (input.album ?? '').trim();
       const albumChanged = Boolean(name.album) && name.album !== albumAlready;
-      const pending = found.failed ? { albumLookupFailed: true as const } : {};
+      const genre = found.failed ? '' : found.genre;
+      const pending = {
+        ...(found.failed ? { albumLookupFailed: true as const } : {}),
+        ...(genre ? { genre } : {}),
+      };
       if (name.artist === artist && name.title === title && !albumChanged) {
         return { outcome: 'unchanged', artist, title, lookupFailed: false, ...pending };
       }
@@ -542,13 +561,18 @@ export async function resolveTrackName(input: NameInput, deps: ArtworkDeps = {})
 }
 
 export function matchSummary(counts: MatchCounts): string {
-  if (counts.matched === 0 && counts.confirmed === 0 && counts.unsplit === 0) {
+  const genres = counts.genre ?? 0;
+  if (counts.matched === 0 && counts.confirmed === 0 && counts.unsplit === 0 && genres === 0) {
     return 'These tracks already have an artist and a title.';
   }
   const parts: string[] = [];
   if (counts.confirmed > 0) {
     const noun = counts.confirmed === 1 ? 'track' : 'tracks';
     parts.push(`MusicBrainz set the artist, title, and album on ${counts.confirmed} ${noun}.`);
+  }
+  if (genres > 0) {
+    const noun = genres === 1 ? 'track' : 'tracks';
+    parts.push(`The matching genre was written on ${genres} ${noun}.`);
   }
   const parsed = counts.matched - counts.confirmed;
   if (parsed > 0) {

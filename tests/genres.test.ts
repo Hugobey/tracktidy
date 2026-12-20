@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { bestGenreMatch, inferGenreTags, parseGenreTags, settleGenre } from '../src/constants/genres.ts';
+import { bestGenreMatch, dropdownGenre, inferGenreTags, parseGenreTags, settleGenre } from '../src/constants/genres.ts';
 
 describe('genre tags', () => {
   it('splits delimited TCON values and keeps known phrases intact', () => {
@@ -34,5 +34,7 @@ describe('genre tags', () => {
     expect(bestGenreMatch('Dance')).toBeNull();
     expect(parseGenreTags('French House; DnB; Electronic')).toEqual(['House', 'Drum & Bass', 'Electronic']);
     expect(settleGenre('Soulful House')).toBe('House');
+    expect(dropdownGenre(['electronic', 'French House'])).toBe('House');
+    expect(dropdownGenre(['tech house', 'house'])).toBe('Tech House');
   });
 });
