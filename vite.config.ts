@@ -8,6 +8,7 @@ import { defineConfig } from 'vitest/config';
 import { handleCheckPro } from './api/check-pro.js';
 import { handleDiscogsCover } from './api/discogs-cover.js';
 import { handleDiscogsGenre } from './api/discogs-genre.js';
+import { handleAudioGenre } from './server/audio-genre.js';
 import { createLocalCheckout } from './api/dev-checkout.js';
 import { prerenderDist } from './scripts/prerender-routes.ts';
 
@@ -34,6 +35,24 @@ function guideMdx() {
       return plugin.transform.call(this, code, id);
     },
   };
+}
+
+function readBody(req: import('node:http').IncomingMessage, limit: number): Promise<Buffer> {
+  return new Promise((resolve, reject) => {
+    const chunks: Buffer[] = [];
+    let size = 0;
+    req.on('data', (chunk: Buffer) => {
+      size += chunk.length;
+      if (size > limit) {
+        reject(new Error('too large'));
+        req.destroy();
+        return;
+      }
+      chunks.push(chunk);
+    });
+    req.on('end', () => resolve(Buffer.concat(chunks)));
+    req.on('error', reject);
+  });
 }
 
 function readJson(req: import('node:http').IncomingMessage): Promise<Record<string, unknown>> {
@@ -111,6 +130,28 @@ function stripeDevApi(secret: string, paymentLink: string, discogsToken: string)
             res.setHeader('Content-Type', result.type);
             res.end(Buffer.from(result.body));
           });
+          return;
+        }
+        if (raw.startsWith('/api/audio-genre')) {
+          if (req.method !== 'POST') {
+            res.statusCode = 405;
+            res.setHeader('Content-Type', 'application/json');
+            res.end(JSON.stringify({ labels: [], error: 'Use a POST request.' }));
+            return;
+          }
+          void readBody(req, 80_000_000)
+            .then((bytes) => handleAudioGenre(bytes))
+            .then((result) => {
+              res.statusCode = result.status;
+              res.setHeader('Content-Type', 'application/json');
+              res.setHeader('Cache-Control', 'no-store');
+              res.end(JSON.stringify(result.body));
+            })
+            .catch(() => {
+              res.statusCode = 400;
+              res.setHeader('Content-Type', 'application/json');
+              res.end(JSON.stringify({ labels: [], error: 'The audio could not be read.' }));
+            });
           return;
         }
         if (raw.startsWith('/api/discogs-genre')) {

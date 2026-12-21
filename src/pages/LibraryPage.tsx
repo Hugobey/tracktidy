@@ -59,6 +59,7 @@ import { takeEditorFields } from '../lib/library-link.ts';
 import { loadCrate, packCrate, saveCrate, unpackCrate } from '../lib/library-store.ts';
 import { useWorkspace } from '../context/WorkspaceContext.tsx';
 import { searchDiscogsArtwork } from '../lib/artwork.ts';
+import { resolveRowGenre } from '../lib/audio-genre.ts';
 import { matchSummary, resolveDiscogsTrack, type MatchCounts, type NameDecision } from '../lib/identify.ts';
 import { stopPreview } from '../lib/preview-audio.ts';
 import { readTrack } from '../lib/metadata.ts';
@@ -991,7 +992,7 @@ export default function LibraryPage() {
     return false;
   }
 
-  /** Discogs fills the genre, the album, and the cover. MusicBrainz is not called. */
+  /** Discogs fills the album and the cover. The local audio model fills an empty genre. MusicBrainz is not called. */
   function scheduleMatchNames() {
     if (!hydratedRef.current || kindRef.current !== 'files') return;
     if (draining.current) return;
@@ -1024,14 +1025,19 @@ export default function LibraryPage() {
           const decision = await resolveDiscogsTrack(matchInput(current, shared));
           if (matchGen.current !== generation) return;
           current = rowsRef.current.find((row) => row.id === track.id) ?? current;
-          const failed = decision.lookupFailed || decision.genreLookupFailed === true;
+          const discogsFailed = Boolean(decision.lookupFailed || decision.genreLookupFailed);
+          const heard = needsGenre
+            ? await resolveRowGenre(current.buffer, decision.genre ?? '', discogsFailed)
+            : { genre: decision.genre ?? '', genreFailed: discogsFailed };
+          if (matchGen.current !== generation) return;
+          current = rowsRef.current.find((row) => row.id === track.id) ?? current;
           if (needsGenre) {
-            if (failed) noteGenreMiss(current.id);
+            if (heard.genreFailed) noteGenreMiss(current.id);
             else genreDone.current.add(current.id);
           }
           let next = current;
-          if (needsGenre && !failed && decision.genre && decision.genre !== next.fields.genre) {
-            next = withGenre(next, decision.genre, true);
+          if (needsGenre && !heard.genreFailed && heard.genre && heard.genre !== next.fields.genre) {
+            next = withGenre(next, heard.genre, true);
           }
           if (needsName) {
             const nameMissed = decision.lookupFailed || decision.albumLookupFailed === true;
@@ -1040,7 +1046,7 @@ export default function LibraryPage() {
               next = withMatchedName(next, { ...decision, genre: next.fields.genre }, albumDone);
             }
           }
-          if (!failed && decision.cover && !next.coverUrl) next = { ...next, coverUrl: decision.cover };
+          if (!discogsFailed && decision.cover && !next.coverUrl) next = { ...next, coverUrl: decision.cover };
           if (next !== current) {
             setRows(rowsRef.current.map((row) => (row.id === next.id ? next : row)));
           }
@@ -1547,9 +1553,11 @@ export default function LibraryPage() {
         const row = targets[index];
         const decision = await resolveDiscogsTrack(matchInput(row, shared));
         if (matchGen.current !== gen) return;
-        const failed = decision.lookupFailed || decision.genreLookupFailed === true;
-        const genreLabel = !failed && decision.genre && decision.genre !== row.fields.genre ? decision.genre : '';
-        const cover = !failed && decision.cover ? decision.cover : '';
+        const discogsFailed = Boolean(decision.lookupFailed || decision.genreLookupFailed);
+        const heard = await resolveRowGenre(row.buffer, decision.genre ?? '', discogsFailed);
+        if (matchGen.current !== gen) return;
+        const genreLabel = !heard.genreFailed && heard.genre && heard.genre !== row.fields.genre ? heard.genre : '';
+        const cover = !discogsFailed && decision.cover ? decision.cover : '';
         if (cover) covers.set(row.id, cover);
         if (genreLabel || cover) {
           setRows(
@@ -1560,7 +1568,7 @@ export default function LibraryPage() {
             }),
           );
         }
-        if (!failed) genreReady.add(row.id);
+        if (!heard.genreFailed) genreReady.add(row.id);
         if (decision.lookupFailed) counts.lookupFailed = true;
         if (decision.lookupFailed || decision.albumLookupFailed) albumMissed.add(row.id);
         if (genreLabel || genreSettled(decision)) genreReady.add(row.id);
