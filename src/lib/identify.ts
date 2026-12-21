@@ -559,18 +559,15 @@ async function applyDiscogsGenre(decision: NameDecision, input: NameInput, deps:
   }
 }
 
-export async function resolveTrackName(input: NameInput, deps: ArtworkDeps = {}): Promise<NameDecision> {
+/** Artist, title, and album only. The Discogs request runs beside this, not after it. */
+async function resolveCatalogName(input: NameInput, deps: ArtworkDeps): Promise<NameDecision> {
   const artist = input.artist.trim();
   const title = input.title.trim();
   const local = searchCandidate(input);
   if (!local?.title) {
-    return applyDiscogsGenre(
-      withFileGenre(
-        { outcome: artist && title ? 'unchanged' : 'unsplit', artist, title, lookupFailed: false },
-        input.genre,
-      ),
-      input,
-      deps,
+    return withFileGenre(
+      { outcome: artist && title ? 'unchanged' : 'unsplit', artist, title, lookupFailed: false },
+      input.genre,
     );
   }
   try {
@@ -587,12 +584,37 @@ export async function resolveTrackName(input: NameInput, deps: ArtworkDeps = {})
         name.artist === artist && name.title === title && !albumChanged
           ? { outcome: 'unchanged' as const, artist, title, lookupFailed: false, ...pending }
           : { ...decisionFrom(local, name, 'confirmed', false), ...pending };
-      return applyDiscogsGenre(withFileGenre(decision, input.genre), input, deps);
+      return withFileGenre(decision, input.genre);
     }
   } catch {
-    return applyDiscogsGenre(parsedFallback(input, true), input, deps);
+    return parsedFallback(input, true);
   }
-  return applyDiscogsGenre(parsedFallback(input, false), input, deps);
+  return parsedFallback(input, false);
+}
+
+function attachDiscogsGenre(decision: NameDecision, genre: NameDecision): NameDecision {
+  const chosen = genre.genre || decision.genre;
+  return {
+    ...decision,
+    ...(chosen ? { genre: chosen } : {}),
+    ...(genre.genreLookupFailed ? { genreLookupFailed: true } : {}),
+  };
+}
+
+export async function resolveTrackName(input: NameInput, deps: ArtworkDeps = {}): Promise<NameDecision> {
+  const local = searchCandidate(input);
+  const artist = input.artist.trim() || local?.artist?.trim() || '';
+  const title = input.title.trim() || local?.title?.trim() || '';
+  // Discogs starts now. MusicBrainz can take several paced requests after this.
+  // The returned promise stays pending until the style list is in, so the crate
+  // cannot advance and drop the genre.
+  const genrePromise = applyDiscogsGenre(
+    withFileGenre({ artist, title, outcome: 'unchanged', lookupFailed: false }, input.genre),
+    { ...input, artist, title },
+    deps,
+  );
+  const decision = await resolveCatalogName(input, deps);
+  return attachDiscogsGenre(decision, await genrePromise);
 }
 
 /** Dropdown genre for a row whose name is already matched. Does not look up the album. */

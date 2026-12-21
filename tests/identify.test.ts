@@ -1052,6 +1052,45 @@ describe('recording confirmation', () => {
     expect(decision.album).toBeUndefined();
   });
 
+  it('starts Discogs immediately and does not return the name until the style list is in', async () => {
+    let releaseCatalog: () => void = () => undefined;
+    const catalogGate = new Promise<void>((resolve) => {
+      releaseCatalog = resolve;
+    });
+    let discogsStarted = false;
+    let returned = false;
+    const pending = resolveTrackName(
+      {
+        sourceName: 'Kavinsky - Nightcall.mp3',
+        artist: 'Kavinsky',
+        title: 'Nightcall',
+      },
+      {
+        sleep: async () => undefined,
+        now: () => 0,
+        discogs: async () => {
+          discogsStarted = true;
+          return { styles: ['Tech House'], lookupFailed: false };
+        },
+        fetch: async () => {
+          await catalogGate;
+          return new Response('', { status: 503 });
+        },
+      },
+    ).then((decision) => {
+      returned = true;
+      return decision;
+    });
+    await Promise.resolve();
+    expect(discogsStarted).toBe(true);
+    expect(returned).toBe(false);
+    releaseCatalog();
+    const decision = await pending;
+    expect(returned).toBe(true);
+    expect(decision.genre).toBe('Tech House');
+    expect(decision.lookupFailed).toBe(true);
+  });
+
   it('fills a dropdown genre from Discogs without looking up the album', async () => {
     const found = await resolveTrackGenre(
       {

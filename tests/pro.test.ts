@@ -213,7 +213,7 @@ describe('crate editing', () => {
     expect(trackNeedsGenre(fresh)).toBe(false);
     expect(trackNeedsGenre({ ...fresh, fields: { ...cleaned, genre: '' } })).toBe(true);
     expect(trackNeedsGenre({ ...fresh, fields: { ...cleaned, genre: 'Electronic' } })).toBe(true);
-    expect(trackNeedsGenre({ ...fresh, fields: { ...cleaned, genre: '' }, genreMatched: true })).toBe(false);
+    expect(trackNeedsGenre({ ...fresh, fields: { ...cleaned, genre: '' }, genreMatched: true })).toBe(true);
     expect(trackNeedsGenre({ ...fresh, failed: true, fields: { ...cleaned, genre: '' } })).toBe(false);
     const shared = sharedAlbumKeys(['Techno Downloads', 'techno downloads', 'OutRun']);
     expect(shared.has('techno downloads')).toBe(true);

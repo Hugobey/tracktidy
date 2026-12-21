@@ -383,6 +383,11 @@ export default function LibraryPage() {
   const dragDepth = useRef(0);
   const run = useRef(0);
   const rowsRef = useRef<LibraryTrack[]>(rows);
+  const rowsEpoch = useRef(0);
+  /** Discogs finished for this page load, including a real answer with no fitting style. */
+  const genreDone = useRef(new Set<string>());
+  /** Discogs failed. Kept out of the queue until the backoff timer fires. */
+  const genreCooling = useRef(new Set<string>());
   const tokensRef = useRef(tokens);
   const kindRef = useRef(kind);
   const proRef = useRef(pro.pro);
@@ -442,9 +447,12 @@ export default function LibraryPage() {
     return () => window.removeEventListener('keydown', onKey);
   }, [confirmClear]);
 
+  const epochAtRender = rowsEpoch.current;
   useEffect(() => {
     workspaceRef.current = workspace;
-    rowsRef.current = rows;
+    // A match can write the genre after this render was created. Copying the
+    // older list back into the ref drops that genre before the next track.
+    if (rowsEpoch.current === epochAtRender) rowsRef.current = rows;
     tokensRef.current = tokens;
     kindRef.current = kind;
     proRef.current = pro.pro;
@@ -549,6 +557,7 @@ export default function LibraryPage() {
   function setRows(action: LibraryTrack[] | ((current: LibraryTrack[]) => LibraryTrack[])) {
     const current = rowsRef.current;
     const next = typeof action === 'function' ? action(current) : action;
+    rowsEpoch.current += 1;
     rowsRef.current = workspace.replaceRows(next);
   }
 
@@ -899,8 +908,16 @@ export default function LibraryPage() {
         continue;
       }
       filled += 1;
-      if (trackNeedsNameMatch(row) || trackNeedsGenre(row)) {
+      const nameHeld = Date.now() < albumHold.current;
+      const wantName = trackNeedsNameMatch(row);
+      const wantGenre =
+        trackNeedsGenre(row) && !genreDone.current.has(row.id) && !genreCooling.current.has(row.id);
+      if ((wantName && !nameHeld) || wantGenre) {
         if (!matchQueued.current.has(row.id)) pending.push(row);
+        continue;
+      }
+      if (wantName || (trackNeedsGenre(row) && !genreDone.current.has(row.id))) {
+        waiting += 1;
         continue;
       }
       done += 1;
@@ -934,6 +951,7 @@ export default function LibraryPage() {
         armAlbumRetry();
         return;
       }
+      genreCooling.current.clear();
       scheduleMatchRef.current();
     }, wait);
   }
@@ -951,11 +969,10 @@ export default function LibraryPage() {
     return false;
   }
 
-  /** Look up artist, title, and album, then fill a dropdown genre on rows that still show none. */
+  /** Look up artist, title, and album, and wait for the Discogs genre before the next row. */
   function scheduleMatchNames() {
     if (!hydratedRef.current || kindRef.current !== 'files') return;
     if (draining.current) return;
-    if (Date.now() < albumHold.current) return;
     if (matchingRef.current) return;
     const { pending } = matchScopeCounts();
     if (pending.length === 0) {
@@ -973,8 +990,10 @@ export default function LibraryPage() {
           if (matchGen.current !== generation) return;
           const latest = rowsRef.current.find((row) => row.id === track.id);
           matchQueued.current.delete(track.id);
-          const needsName = Boolean(latest && trackNeedsNameMatch(latest));
-          const needsGenre = Boolean(latest && trackNeedsGenre(latest));
+          const needsName = Boolean(latest && trackNeedsNameMatch(latest) && Date.now() >= albumHold.current);
+          const needsGenre = Boolean(
+            latest && trackNeedsGenre(latest) && !genreDone.current.has(latest.id) && !genreCooling.current.has(latest.id),
+          );
           if (!latest || (!needsName && !needsGenre)) {
             publishMatchProgress(true);
             continue;
@@ -983,24 +1002,39 @@ export default function LibraryPage() {
             const decision = await resolveTrackName(matchInput(latest, shared));
             if (matchGen.current !== generation) return;
             const current = rowsRef.current.find((row) => row.id === track.id) ?? latest;
-            if (!trackNeedsNameMatch(current)) continue;
-            const albumDone = noteAlbumAttempt(current.id, decision.lookupFailed || decision.albumLookupFailed === true);
-            const named = withMatchedName(current, decision, albumDone);
-            setRows(rowsRef.current.map((row) => (row.id === current.id ? named : row)));
+            const nameMissed = decision.lookupFailed || decision.albumLookupFailed === true;
+            const genreMissed = decision.genreLookupFailed === true;
+            if (genreMissed) genreCooling.current.add(current.id);
+            else genreDone.current.add(current.id);
+            const albumDone = noteAlbumAttempt(current.id, nameMissed);
+            if (genreMissed && !nameMissed) {
+              albumHold.current = Date.now() + 30000;
+              armAlbumRetry();
+            }
+            if (trackNeedsNameMatch(current)) {
+              const named = withMatchedName(current, decision, albumDone);
+              setRows(rowsRef.current.map((row) => (row.id === current.id ? named : row)));
+            } else if (decision.genre && decision.genre !== current.fields.genre) {
+              const named = withGenre(current, decision.genre, !genreMissed);
+              setRows(rowsRef.current.map((row) => (row.id === current.id ? named : row)));
+            }
             publishMatchProgress(true);
             continue;
           }
           const found = await resolveTrackGenre(matchInput(latest, shared));
           if (matchGen.current !== generation) return;
           const current = rowsRef.current.find((row) => row.id === track.id) ?? latest;
-          if (!trackNeedsGenre(current) || trackNeedsNameMatch(current)) continue;
           if (found.lookupFailed) {
+            genreCooling.current.add(current.id);
             noteAlbumAttempt(current.id, true);
             publishMatchProgress(true);
             continue;
           }
-          const named = withGenre(current, found.genre, true);
-          setRows(rowsRef.current.map((row) => (row.id === current.id ? named : row)));
+          genreDone.current.add(current.id);
+          if (trackNeedsGenre(current)) {
+            const named = withGenre(current, found.genre, true);
+            setRows(rowsRef.current.map((row) => (row.id === current.id ? named : row)));
+          }
           publishMatchProgress(true);
         }
       } finally {

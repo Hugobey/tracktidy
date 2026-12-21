@@ -323,11 +323,15 @@ export function trackNeedsNameMatch(
   return (row.albumLookup ?? 0) < ALBUM_LOOKUP;
 }
 
-/** A row whose name is already settled still needs one genre lookup when the dropdown has no specific label. */
+/**
+ * The genre cell stays open until a specific dropdown label is written.
+ * A saved genreMatched flag does not close an empty or vague cell, or the
+ * crate would skip Discogs and move on.
+ */
 export function trackNeedsGenre(
-  row: Pick<LibraryTrack, 'genreMatched' | 'failed' | 'skeleton' | 'fields'>,
+  row: Pick<LibraryTrack, 'failed' | 'skeleton' | 'fields'>,
 ): boolean {
-  if (row.failed || row.skeleton || row.genreMatched) return false;
+  if (row.failed || row.skeleton) return false;
   return genreChoice([row.fields.genre ?? '']).specific === '';
 }
 
