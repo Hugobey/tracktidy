@@ -10,7 +10,7 @@ import { SiteFooter } from '../components/SiteFooter.tsx';
 import { SiteHead } from '../components/SiteHead.tsx';
 import { usePro } from '../components/pro-context.ts';
 import { decodeLibraryAudio, detectBpm, detectKey, frequencyBands, readWaveAudio, withTimeout } from '../lib/audio.ts';
-import { applyTextCleanup } from '../lib/crate.ts';
+import { applyTextCleanup, readableTrackText } from '../lib/crate.ts';
 import { onCrateFiles, takeCrateFiles } from '../lib/crate-files.ts';
 import { zipTracks } from '../lib/crate-zip.ts';
 import { writeTrack } from '../lib/id3.ts';
@@ -245,8 +245,8 @@ function withGenre(row: LibraryTrack, genre: string, settled: boolean): LibraryT
 function withMatchedName(row: LibraryTrack, decision: NameDecision, albumDone = true): LibraryTrack {
   const fields = { ...row.fields };
   if (decision.outcome === 'matched' || decision.outcome === 'confirmed') {
-    fields.artist = decision.artist;
-    fields.title = decision.title;
+    fields.artist = readableTrackText(decision.artist);
+    fields.title = readableTrackText(decision.title);
     if (decision.album && decision.album !== row.fields.album) fields.album = decision.album;
   }
   if (decision.genre && decision.genre !== row.fields.genre) fields.genre = decision.genre;

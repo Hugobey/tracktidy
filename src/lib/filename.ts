@@ -1,3 +1,4 @@
+import { readableTrackText } from './crate.ts';
 import type { TrackFields } from './types.ts';
 
 export const DEFAULT_TEMPLATE = '{artist} - {title} ({bpm} BPM) [{key}]';
@@ -10,6 +11,7 @@ export const FILENAME_PRESETS = [
 ] as const;
 
 const TOKEN = /\{(artist|title|remix|version|album|genre|bpm|key)\}/gi;
+const NAMED = new Set(['artist', 'title', 'remix']);
 const EMPTY = '\uE000';
 const RESERVED = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i;
 
@@ -72,7 +74,7 @@ export function renderFilename(template: string, fields: TrackFields): FilenameP
       }
       return bpm;
     }
-    const value = sanitizeToken(source);
+    const value = sanitizeToken(NAMED.has(key) ? readableTrackText(source) : source);
     if (!value) {
       missing.push(key);
       return EMPTY;

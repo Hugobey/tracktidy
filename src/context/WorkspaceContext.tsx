@@ -1,7 +1,7 @@
 import { createContext, useContext, useMemo, useRef, useState, type ReactNode } from 'react';
-import { autoCleanFields, type LibraryTrack } from '../lib/library-clean.ts';
+import { autoCleanFields, readableLibraryNames, type LibraryTrack } from '../lib/library-clean.ts';
 import { DEMO_LIBRARY } from '../lib/library-demo.ts';
-import { DEFAULT_LIBRARY_TOKENS, renderLibraryFilename, type LibraryToken } from '../lib/library-name.ts';
+import { DEFAULT_LIBRARY_TOKENS, renderLibraryFilename, sameOutputName, type LibraryToken } from '../lib/library-name.ts';
 import type { FallbackPayload, TrackFields } from '../lib/types.ts';
 import {
   fileForTrack,
@@ -139,13 +139,18 @@ function demoTracks(): CrateTrack[] {
 }
 
 function filenameFor(existing: CrateTrack | undefined, fields: TrackFields, tokens: LibraryToken[], sourceName: string): string {
-  if (!existing) return renderLibraryFilename(tokens, fields) || sourceName;
+  const nextName = renderLibraryFilename(tokens, fields) || sourceName;
+  if (!existing) return nextName;
+  const stored = existing.currentMetadata.filename;
   const previous = fieldsFromMetadata(existing.currentMetadata);
-  const autoName = renderLibraryFilename(tokens, previous) || sourceName;
-  const custom = existing.currentMetadata.filename !== autoName && existing.currentMetadata.filename !== sourceName;
-  if (custom && sameFields(previous, fields)) return existing.currentMetadata.filename;
-  if (custom && !sameFields(previous, fields)) return existing.currentMetadata.filename;
-  return renderLibraryFilename(tokens, fields) || existing.currentMetadata.filename || sourceName;
+  const previousName = renderLibraryFilename(tokens, previous) || sourceName;
+  const custom =
+    stored !== previousName &&
+    stored !== sourceName &&
+    !sameOutputName(stored, previousName) &&
+    !sameOutputName(stored, nextName);
+  if (custom) return stored;
+  return nextName || stored || sourceName;
 }
 
 export function WorkspaceProvider({ children }: { children: ReactNode }) {
@@ -402,11 +407,14 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     if (!track) return;
     const previous = fieldsFromMetadata(track.currentMetadata);
     const autoName = renderLibraryFilename(tokensRef.current, previous) || track.sourceName;
-    const custom = track.currentMetadata.filename !== autoName && track.currentMetadata.filename !== track.sourceName;
+    const nextName = renderLibraryFilename(tokensRef.current, fields) || track.currentMetadata.filename;
+    const stored = track.currentMetadata.filename;
+    const custom =
+      stored !== autoName && stored !== track.sourceName && !sameOutputName(stored, autoName) && !sameOutputName(stored, nextName);
     const nextMeta: TrackMetadata = {
       ...track.currentMetadata,
       ...fields,
-      filename: custom ? track.currentMetadata.filename : renderLibraryFilename(tokensRef.current, fields) || track.currentMetadata.filename,
+      filename: custom ? stored : nextName,
       coverArt: track.coverUrl,
     };
     if (sameMetadata(track.currentMetadata, nextMeta)) return;
@@ -450,12 +458,12 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       setTokensState(copy);
       kindRef.current = stored.kind;
       setKindState(stored.kind);
-      replaceRows(stored.rows);
+      replaceRows(stored.rows.map(readableLibraryNames));
       return hydrateView();
     }
     if (stored.kind !== 'files') return hydrateView();
     const known = new Set(tracksRef.current.flatMap((track) => [track.id, track.sourceName]));
-    const extras = stored.rows.filter((row) => !known.has(row.id) && !known.has(row.sourceName));
+    const extras = stored.rows.map(readableLibraryNames).filter((row) => !known.has(row.id) && !known.has(row.sourceName));
     if (extras.length > 0) replaceRows([...viewRef.current, ...extras]);
     return hydrateView();
   }

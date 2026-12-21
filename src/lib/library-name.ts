@@ -1,3 +1,4 @@
+import { readableTrackText } from './crate.ts';
 import { bpmToken, sanitizeToken } from './filename.ts';
 import type { TrackFields } from './types.ts';
 
@@ -33,7 +34,24 @@ function piece(token: LibraryTokenId, fields: TrackFields): string {
     const key = sanitizeToken(fields.key);
     return key ? `[${key}]` : '';
   }
+  if (token === 'artist' || token === 'title') return sanitizeToken(readableTrackText(fields[token]));
   return sanitizeToken(fields[token]);
+}
+
+/** True when two output names differ only by case, underscores, or punctuation. */
+export function sameOutputName(left: string, right: string): boolean {
+  const fold = (value: string) =>
+    value
+      .normalize('NFKD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/_/g, ' ')
+      .replace(/\.mp3$/i, '')
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, ' ')
+      .trim();
+  const a = fold(left);
+  const b = fold(right);
+  return a.length > 0 && a === b;
 }
 
 /** Filename from the active tokens, in the user's order. */

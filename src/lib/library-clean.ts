@@ -1,6 +1,6 @@
 import { genreChoice } from '../constants/genres.ts';
 import type { WaveBand } from './audio.ts';
-import { applyTextCleanup } from './crate.ts';
+import { applyTextCleanup, readableNameFields } from './crate.ts';
 import type { FallbackPayload, TrackFields } from './types.ts';
 
 export type { WaveBand };
@@ -249,9 +249,22 @@ export function artworkStep(input: {
 export type LibraryMark = 'cleaned' | 'review' | 'edited' | 'pending';
 export type LibraryFilter = 'all' | 'cleaned' | 'review';
 
-/** Strip promo text, then fix casing. BPM and key are left as they were read. */
+/** Strip promo text, then give artist, title, and remix one readable case. BPM and key stay as read. */
 export function autoCleanFields(fields: TrackFields): TrackFields {
-  return applyTextCleanup(applyTextCleanup(fields, 'strip'), 'case');
+  const next = applyTextCleanup(applyTextCleanup(fields, 'strip'), 'case');
+  const names = readableNameFields(fields);
+  next.artist = names.artist;
+  next.title = names.title;
+  next.remix = names.remix;
+  return next;
+}
+
+/** The stored artist, title, and remix follow the same readable rule as a new file. */
+export function readableLibraryNames<T extends { fields: TrackFields; cleaned: TrackFields }>(row: T): T {
+  const fields = readableNameFields(row.fields);
+  const cleaned = readableNameFields(row.cleaned);
+  if (fields === row.fields && cleaned === row.cleaned) return row;
+  return { ...row, fields, cleaned };
 }
 
 export function libraryStatus(

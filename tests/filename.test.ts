@@ -47,4 +47,15 @@ describe('renderFilename', () => {
     const preview = renderFilename('{title} ({version})', fields());
     expect(preview.name).toBe('Night Circuit (Original Mix)');
   });
+
+  it('writes shouting and lowercase names in the same readable form', () => {
+    const preview = renderFilename(
+      '{artist} - {title} ({bpm} BPM) [{key}]',
+      fields({ artist: 'FISHER', title: 'LOSING IT', remix: 'ORIGINAL MIX' }),
+    );
+    expect(preview.file).toBe('Fisher - Losing It (124 BPM) [F#m].mp3');
+    expect(renderFilename('{title} ({remix})', fields({ title: 'one kiss', remix: 'extended mix' })).name).toBe(
+      'One Kiss (Extended Mix)',
+    );
+  });
 });
