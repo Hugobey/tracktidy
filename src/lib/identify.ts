@@ -602,6 +602,7 @@ function attachDiscogsGenre(decision: NameDecision, genre: NameDecision): NameDe
 }
 
 export async function resolveTrackName(input: NameInput, deps: ArtworkDeps = {}): Promise<NameDecision> {
+  if (deps.skipDiscogs) return resolveCatalogName(input, deps);
   const local = searchCandidate(input);
   const artist = input.artist.trim() || local?.artist?.trim() || '';
   const title = input.title.trim() || local?.title?.trim() || '';

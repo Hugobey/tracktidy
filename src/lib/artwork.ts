@@ -30,6 +30,8 @@ export type ArtworkDeps = {
   now?: () => number;
   /** Discogs styles for the genre column. Tests pass this so they do not call the server. */
   discogs?: (artist: string, title: string) => Promise<{ styles: string[]; lookupFailed: boolean }>;
+  /** Name and album only. The genre column is a separate Discogs call. */
+  skipDiscogs?: boolean;
 };
 
 const USER_AGENT = 'TrackTidy/0.1 (support@track-tidy.com)';

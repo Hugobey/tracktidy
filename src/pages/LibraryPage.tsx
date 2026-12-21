@@ -388,6 +388,8 @@ export default function LibraryPage() {
   const genreDone = useRef(new Set<string>());
   /** Discogs failed. Kept out of the queue until the backoff timer fires. */
   const genreCooling = useRef(new Set<string>());
+  const genreHold = useRef(0);
+  const genreRetry = useRef<number | null>(null);
   const tokensRef = useRef(tokens);
   const kindRef = useRef(kind);
   const proRef = useRef(pro.pro);
@@ -942,6 +944,26 @@ export default function LibraryPage() {
     setMatching(running || counts.done < counts.total);
   }
 
+  function armGenreRetry() {
+    if (genreRetry.current !== null) return;
+    const wait = Math.max(0, genreHold.current - Date.now());
+    genreRetry.current = window.setTimeout(() => {
+      genreRetry.current = null;
+      if (Date.now() < genreHold.current) {
+        armGenreRetry();
+        return;
+      }
+      genreCooling.current.clear();
+      scheduleMatchRef.current();
+    }, wait);
+  }
+
+  function noteGenreMiss(id: string) {
+    genreCooling.current.add(id);
+    genreHold.current = Date.now() + 30000;
+    armGenreRetry();
+  }
+
   function armAlbumRetry() {
     if (albumRetry.current !== null) return;
     const wait = Math.max(0, albumHold.current - Date.now());
@@ -969,7 +991,7 @@ export default function LibraryPage() {
     return false;
   }
 
-  /** Look up artist, title, and album, and wait for the Discogs genre before the next row. */
+  /** Discogs fills the genre first. MusicBrainz is only the artist, title, and album, and a busy response does not block the genre. */
   function scheduleMatchNames() {
     if (!hydratedRef.current || kindRef.current !== 'files') return;
     if (draining.current) return;
@@ -998,41 +1020,33 @@ export default function LibraryPage() {
             publishMatchProgress(true);
             continue;
           }
-          if (needsName) {
-            const decision = await resolveTrackName(matchInput(latest, shared));
+          let current = latest;
+          if (needsGenre) {
+            const found = await resolveTrackGenre(matchInput(latest, shared));
             if (matchGen.current !== generation) return;
-            const current = rowsRef.current.find((row) => row.id === track.id) ?? latest;
-            const nameMissed = decision.lookupFailed || decision.albumLookupFailed === true;
-            const genreMissed = decision.genreLookupFailed === true;
-            if (genreMissed) genreCooling.current.add(current.id);
+            current = rowsRef.current.find((row) => row.id === track.id) ?? latest;
+            if (found.lookupFailed) noteGenreMiss(current.id);
             else genreDone.current.add(current.id);
-            const albumDone = noteAlbumAttempt(current.id, nameMissed);
-            if (genreMissed && !nameMissed) {
-              albumHold.current = Date.now() + 30000;
-              armAlbumRetry();
+            if (found.genre && found.genre !== current.fields.genre) {
+              current = withGenre(current, found.genre, !found.lookupFailed);
+              setRows(rowsRef.current.map((row) => (row.id === current.id ? current : row)));
             }
-            if (trackNeedsNameMatch(current)) {
-              const named = withMatchedName(current, decision, albumDone);
-              setRows(rowsRef.current.map((row) => (row.id === current.id ? named : row)));
-            } else if (decision.genre && decision.genre !== current.fields.genre) {
-              const named = withGenre(current, decision.genre, !genreMissed);
-              setRows(rowsRef.current.map((row) => (row.id === current.id ? named : row)));
-            }
+          }
+          if (!needsName) {
             publishMatchProgress(true);
             continue;
           }
-          const found = await resolveTrackGenre(matchInput(latest, shared));
+          const decision = await resolveTrackName(matchInput(current, shared), { skipDiscogs: true });
           if (matchGen.current !== generation) return;
-          const current = rowsRef.current.find((row) => row.id === track.id) ?? latest;
-          if (found.lookupFailed) {
-            genreCooling.current.add(current.id);
-            noteAlbumAttempt(current.id, true);
-            publishMatchProgress(true);
-            continue;
-          }
-          genreDone.current.add(current.id);
-          if (trackNeedsGenre(current)) {
-            const named = withGenre(current, found.genre, true);
+          current = rowsRef.current.find((row) => row.id === track.id) ?? current;
+          const nameMissed = decision.lookupFailed || decision.albumLookupFailed === true;
+          const albumDone = noteAlbumAttempt(current.id, nameMissed);
+          if (trackNeedsNameMatch(current)) {
+            const named = withMatchedName(
+              current,
+              { ...decision, genre: current.fields.genre || decision.genre },
+              albumDone,
+            );
             setRows(rowsRef.current.map((row) => (row.id === current.id ? named : row)));
           }
           publishMatchProgress(true);
@@ -1326,6 +1340,7 @@ export default function LibraryPage() {
 
   useEffect(() => () => {
     if (albumRetry.current !== null) window.clearTimeout(albumRetry.current);
+    if (genreRetry.current !== null) window.clearTimeout(genreRetry.current);
   }, []);
 
   useEffect(() => {
@@ -1534,10 +1549,17 @@ export default function LibraryPage() {
       for (let index = 0; index < targets.length; index += 1) {
         if (matchGen.current !== gen) return;
         const row = targets[index];
-        const decision = await resolveTrackName(matchInput(row, shared));
+        const found = await resolveTrackGenre(matchInput(row, shared));
+        if (matchGen.current !== gen) return;
+        const genreLabel = found.genre && found.genre !== row.fields.genre ? found.genre : '';
+        if (genreLabel) {
+          setRows(rowsRef.current.map((item) => (item.id === row.id ? withGenre(item, genreLabel, !found.lookupFailed) : item)));
+        }
+        if (!found.lookupFailed) genreReady.add(row.id);
+        const decision = await resolveTrackName(matchInput(row, shared), { skipDiscogs: true });
         if (decision.lookupFailed) counts.lookupFailed = true;
         if (decision.lookupFailed || decision.albumLookupFailed) albumMissed.add(row.id);
-        if (genreSettled(decision)) genreReady.add(row.id);
+        if (genreLabel || genreSettled(decision)) genreReady.add(row.id);
         const patch: { artist?: string; title?: string; album?: string; genre?: string } = {};
         if (decision.outcome === 'unsplit') counts.unsplit += 1;
         else if (decision.outcome === 'unchanged') counts.unchanged += 1;
@@ -1548,8 +1570,8 @@ export default function LibraryPage() {
           if (decision.title !== row.fields.title) patch.title = decision.title;
           if (decision.album && decision.album !== row.fields.album) patch.album = decision.album;
         }
-        if (decision.genre && decision.genre !== row.fields.genre) {
-          patch.genre = decision.genre;
+        if (genreLabel) {
+          patch.genre = genreLabel;
           counts.genre = (counts.genre ?? 0) + 1;
         }
         if (patch.artist || patch.title || patch.album || patch.genre) edits.push({ id: row.id, patch });
