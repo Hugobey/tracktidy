@@ -20,6 +20,7 @@ Copy `.env.example` to `.env` locally or set the variables in the host’s build
 - `VITE_POSTHOG_HOST` — optional. Empty uses `https://eu.i.posthog.com`.
 - `NEXT_PUBLIC_STRIPE_PAYMENT_LINK`: hosted Stripe Payment Link, https only. Empty leaves checkout disconnected. The app adds the typed email as `prefilled_email`. Set it in the host build settings and rebuild. Point the link's confirmation page at `https://www.track-tidy.com/?pro_success=true`.
 - `STRIPE_SECRET_KEY`: server only. Used by `/api/check-pro` to look up a paid Checkout Session or Charge. Never expose it as a `VITE_` variable. Do not commit a real key.
+- `DISCOGS_TOKEN`: server only. Used by `/api/discogs-genre` to read a release style. A personal access token from the Discogs developer settings. Never expose it as a `VITE_` variable. Do not commit a real token. Empty leaves the genre column on the file tag.
 
 ## Google Analytics 4
 

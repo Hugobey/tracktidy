@@ -6,6 +6,7 @@ import remarkMdxFrontmatter from 'remark-mdx-frontmatter';
 import { loadEnv, type Plugin } from 'vite';
 import { defineConfig } from 'vitest/config';
 import { handleCheckPro } from './api/check-pro.js';
+import { handleDiscogsGenre } from './api/discogs-genre.js';
 import { createLocalCheckout } from './api/dev-checkout.js';
 import { prerenderDist } from './scripts/prerender-routes.ts';
 
@@ -55,7 +56,7 @@ function readJson(req: import('node:http').IncomingMessage): Promise<Record<stri
   });
 }
 
-function stripeDevApi(secret: string, paymentLink: string): Plugin {
+function stripeDevApi(secret: string, paymentLink: string, discogsToken: string): Plugin {
   return {
     name: 'stripe-dev-api',
     configureServer(server) {
@@ -90,6 +91,22 @@ function stripeDevApi(secret: string, paymentLink: string): Plugin {
             });
           return;
         }
+        if (raw.startsWith('/api/discogs-genre')) {
+          if (req.method !== 'GET') {
+            res.statusCode = 405;
+            res.setHeader('Content-Type', 'application/json');
+            res.end(JSON.stringify({ styles: [], error: 'Use a GET request.' }));
+            return;
+          }
+          const params = new URL(raw, 'http://127.0.0.1').searchParams;
+          void handleDiscogsGenre(params.get('artist'), params.get('title'), discogsToken).then((result) => {
+            res.statusCode = result.status;
+            res.setHeader('Content-Type', 'application/json');
+            res.setHeader('Cache-Control', 'no-store');
+            res.end(JSON.stringify(result.body));
+          });
+          return;
+        }
         if (!raw.startsWith('/api/check-pro')) {
           next();
           return;
@@ -120,11 +137,12 @@ export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), '');
   const paymentLink = env.NEXT_PUBLIC_STRIPE_PAYMENT_LINK || process.env.NEXT_PUBLIC_STRIPE_PAYMENT_LINK || '';
   const stripeSecret = env.STRIPE_SECRET_KEY || process.env.STRIPE_SECRET_KEY || '';
+  const discogsToken = env.DISCOGS_TOKEN || process.env.DISCOGS_TOKEN || '';
   return {
     define: {
       'process.env.NEXT_PUBLIC_STRIPE_PAYMENT_LINK': JSON.stringify(paymentLink),
     },
-    plugins: [guideSource(), guideMdx(), react(), prerenderRoutes(), stripeDevApi(stripeSecret, paymentLink)],
+    plugins: [guideSource(), guideMdx(), react(), prerenderRoutes(), stripeDevApi(stripeSecret, paymentLink, discogsToken)],
     server: {
       port: 5173,
       strictPort: true,

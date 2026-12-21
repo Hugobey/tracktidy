@@ -489,6 +489,7 @@ describe('recording confirmation', () => {
     const deps: ArtworkDeps = {
       sleep: async () => undefined,
       now: () => 0,
+      discogs: async () => ({ styles: ['Electro House', 'Synth-pop'], lookupFailed: false }),
       fetch: (input) => {
         const text = String(input);
         if (text.includes('/recording/01234567')) {
@@ -523,13 +524,16 @@ describe('recording confirmation', () => {
     expect(decision.genre).toBe('House');
   });
 
-  it('uses the album genre when the recording itself has none', async () => {
+  it('writes the Discogs style and still keeps the album', async () => {
     const group = 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee';
+    const urls: string[] = [];
     const deps: ArtworkDeps = {
       sleep: async () => undefined,
       now: () => 0,
+      discogs: async () => ({ styles: ['Tech House'], lookupFailed: false }),
       fetch: (input) => {
         const text = String(input);
+        urls.push(text);
         if (text.includes(`/release-group/${group}`)) {
           return Promise.resolve(jsonResponse({ genres: [{ name: 'tech house', count: 6 }] }));
         }
@@ -560,6 +564,7 @@ describe('recording confirmation', () => {
       deps,
     );
     expect(decision.genre).toBe('Tech House');
+    expect(urls.some((url) => url.includes('/release-group/'))).toBe(false);
   });
 
   it('fits the genre already on the file when MusicBrainz has no genre', async () => {
@@ -607,6 +612,7 @@ describe('recording confirmation', () => {
     const deps: ArtworkDeps = {
       sleep: async () => undefined,
       now: () => 0,
+      discogs: async () => ({ styles: ['Tech House'], lookupFailed: false }),
       fetch: (input) => {
         const text = String(input);
         urls.push(text);
@@ -966,6 +972,7 @@ describe('recording confirmation', () => {
     const deps: ArtworkDeps = {
       sleep: async () => undefined,
       now: () => 0,
+      discogs: async () => ({ styles: ['Electro House', 'House', 'Synth-pop'], lookupFailed: false }),
       fetch: (input) => {
         const text = String(input);
         if (text.includes('inc=releases')) {
@@ -1009,16 +1016,14 @@ describe('recording confirmation', () => {
     expect(decision.albumLookupFailed).toBeUndefined();
   });
 
-  it('writes the dropdown genre when the album lookup is busy and the style lookup is not', async () => {
+  it('writes the Discogs style when the album lookup is busy', async () => {
     const deps: ArtworkDeps = {
       sleep: async () => undefined,
       now: () => 0,
+      discogs: async () => ({ styles: ['Tech House'], lookupFailed: false }),
       fetch: (input) => {
         const text = String(input);
         if (text.includes('inc=releases')) return Promise.resolve(new Response('', { status: 503 }));
-        if (text.includes(`/recording/${RECORDING}`) && text.includes('inc=genres+tags')) {
-          return Promise.resolve(jsonResponse({ genres: [{ name: 'tech house', count: 4 }], tags: [] }));
-        }
         return Promise.resolve(
           jsonResponse({
             recordings: [{ id: RECORDING, title: 'Nightcall', score: 100, 'artist-credit': [{ name: 'Kavinsky' }] }],
@@ -1047,24 +1052,7 @@ describe('recording confirmation', () => {
     expect(decision.album).toBeUndefined();
   });
 
-  it('fills a dropdown genre without looking up the album', async () => {
-    const urls: string[] = [];
-    const deps: ArtworkDeps = {
-      sleep: async () => undefined,
-      now: () => 0,
-      fetch: (input) => {
-        const text = String(input);
-        urls.push(text);
-        if (text.includes('inc=genres+tags')) {
-          return Promise.resolve(jsonResponse({ genres: [{ name: 'tech house', count: 4 }] }));
-        }
-        return Promise.resolve(
-          jsonResponse({
-            recordings: [{ id: RECORDING, title: 'Nightcall', score: 100, 'artist-credit': [{ name: 'Kavinsky' }] }],
-          }),
-        );
-      },
-    };
+  it('fills a dropdown genre from Discogs without looking up the album', async () => {
     const found = await resolveTrackGenre(
       {
         sourceName: 'Kavinsky - Nightcall.mp3',
@@ -1072,10 +1060,19 @@ describe('recording confirmation', () => {
         title: 'Nightcall',
         genre: '',
       },
-      deps,
+      { discogs: async () => ({ styles: ['Tech House'], lookupFailed: false }) },
     );
     expect(found).toEqual({ genre: 'Tech House', lookupFailed: false });
-    expect(urls.some((url) => url.includes('inc=releases'))).toBe(false);
+    const missed = await resolveTrackGenre(
+      {
+        sourceName: 'Kavinsky - Nightcall.mp3',
+        artist: 'Kavinsky',
+        title: 'Nightcall',
+        genre: 'French House',
+      },
+      { discogs: async () => ({ styles: [], lookupFailed: true }) },
+    );
+    expect(missed).toEqual({ genre: 'House', lookupFailed: true });
   });
 
   it('keeps a soundtrack named in the filename when the album tag is a different folder', async () => {

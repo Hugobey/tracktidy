@@ -27,10 +27,11 @@ export default function PrivacyPage() {
         Choosing an MP3 reads that file on your device. The page uses the Web Audio API, a local metadata parser, and
         a local tempo detector. Tag edits are written into a new download on your device. The audio is not
         re-encoded. TrackTidy does not upload the file or its filename to a TrackTidy server, and it does not put
-        them in analytics events. An artist and title leave this device only for a MusicBrainz lookup. Artwork search
-        does that when you open an MP3 that has no artwork, and again if you click Find artwork. Match names does that
-        when a track is added to the crate, and again if you click Match names. Match names sends the song title, and
-        the artist name when the filename or the tags contain one. The audio is not sent.
+        them in analytics events. An artist and title leave this device for a MusicBrainz lookup, and again for a
+        Discogs genre lookup that goes through TrackTidy. Artwork search does that when you open an MP3 that has no
+        artwork, and again if you click Find artwork. Match names does that when a track is added to the crate, and
+        again if you click Match names. Match names sends the song title, and the artist name when the filename or
+        the tags contain one. The audio is not sent.
       </p>
       <p>
         WAV, AIFF, FLAC, M4A, and other unsupported files are refused in the browser and are not sent anywhere. There
@@ -84,9 +85,10 @@ export default function PrivacyPage() {
         The album written on the track is the official album or EP. A compilation, live album, or bootleg is skipped
         when a studio album is listed. A soundtrack named in the filename is kept when MusicBrainz lists that release.
         An album tag that is the download folder, or the same playlist name on each track, is replaced with the album
-        for that recording. The genre written on the track is the MusicBrainz genre that matches the genre list.
-        The first request sends the song title, and the artist name when one was parsed. TrackTidy does not keep the
-        query. The legal basis is that you asked for the lookup by
+        for that recording. The genre written on the track is the Discogs style that matches the genre list. The
+        browser sends the artist and title to TrackTidy, which asks Discogs and does not keep the query. The first
+        MusicBrainz request sends the song title, and the artist name when one was parsed. TrackTidy does not keep
+        that query either. The legal basis is that you asked for the lookup by
         adding the file to the crate, or by clicking Match names (GDPR Article 6(1)(b)). If MusicBrainz does not
         answer, the parsed name is still applied.
       </p>

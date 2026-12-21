@@ -225,8 +225,8 @@ function cloneTrack(row: LibraryTrack): LibraryTrack {
 }
 
 /** A busy album lookup keeps the genre unset so the crate can ask again. A finished lookup does not. */
-function genreSettled(decision: Pick<NameDecision, 'genre' | 'lookupFailed' | 'albumLookupFailed'>): boolean {
-  return Boolean(decision.genre) || (!decision.lookupFailed && decision.albumLookupFailed !== true);
+function genreSettled(decision: Pick<NameDecision, 'genre' | 'lookupFailed' | 'albumLookupFailed' | 'genreLookupFailed'>): boolean {
+  return Boolean(decision.genre) || (!decision.lookupFailed && decision.albumLookupFailed !== true && decision.genreLookupFailed !== true);
 }
 
 /** Write a genre onto the row without touching the artist, title, or album. */

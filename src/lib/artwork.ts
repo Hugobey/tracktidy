@@ -28,6 +28,8 @@ export type ArtworkDeps = {
   fetch?: FetchLike;
   sleep?: (ms: number) => Promise<void>;
   now?: () => number;
+  /** Discogs styles for the genre column. Tests pass this so they do not call the server. */
+  discogs?: (artist: string, title: string) => Promise<{ styles: string[]; lookupFailed: boolean }>;
 };
 
 const USER_AGENT = 'TrackTidy/0.1 (support@track-tidy.com)';
@@ -335,7 +337,7 @@ async function loadRecording(recordingId: string, deps: ArtworkDeps): Promise<Re
   const cached = releaseCache.get(recordingId);
   if (cached) return cached;
   const payload = await musicBrainz(
-    `https://musicbrainz.org/ws/2/recording/${recordingId}?inc=releases+release-groups+genres+tags&fmt=json`,
+    `https://musicbrainz.org/ws/2/recording/${recordingId}?inc=releases+release-groups&fmt=json`,
     deps,
   );
   const found = { releases: asAlbumReleases(payload), genres: styleNames(payload), artistId: primaryArtistId(payload) };

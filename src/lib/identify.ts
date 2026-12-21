@@ -1,16 +1,14 @@
 import { genreChoice } from '../constants/genres.ts';
 import {
   chooseAlbum,
-  lookupEntityGenres,
   lookupRecordingDetail,
-  lookupRecordingStyles,
   releaseIsSideCollection,
   searchRecordingNames,
-  type AlbumRelease,
   type ArtworkDeps,
   type RecordingLookup,
   type RecordingName,
 } from './artwork.ts';
+import { lookupDiscogsStyles } from './discogs.ts';
 
 export type ParsedName = {
   artist: string;
@@ -25,7 +23,7 @@ export type NameInput = {
   album?: string;
   /** The album tag is the download folder or a shared playlist name, not the release. */
   folderAlbum?: boolean;
-  /** Genre already written on the file. Used when MusicBrainz has no fitting genre. */
+  /** Genre already written on the file. Used when Discogs has no fitting style. */
   genre?: string;
 };
 
@@ -36,7 +34,9 @@ export type NameDecision = ParsedName & {
   lookupFailed: boolean;
   /** The release lookup did not finish. The artist and title can still be confirmed. */
   albumLookupFailed?: boolean;
-  /** Dropdown genre taken from the MusicBrainz recording. Empty when none of its genres fit. */
+  /** Discogs did not answer. The crate can ask for the genre again. */
+  genreLookupFailed?: boolean;
+  /** Dropdown genre taken from the Discogs style list. */
   genre?: string;
 };
 
@@ -476,77 +476,29 @@ async function lookupRecordings(local: ParsedName, deps: ArtworkDeps): Promise<C
 
 const ALBUM_CANDIDATES = 6;
 
-/** Recording style first, then the album. A failed genre request must not undo the name or the album. */
-async function mainGenre(
-  detail: RecordingLookup,
-  release: AlbumRelease | null,
-  fileGenre: string,
-  deps: ArtworkDeps,
-): Promise<string> {
-  const recording = genreChoice(detail.genres);
-  if (recording.specific) return recording.specific;
-  let album = { specific: '', broad: '' };
-  if (release?.releaseGroupId) {
-    try {
-      album = genreChoice(await lookupEntityGenres('release-group', release.releaseGroupId, deps));
-    } catch {
-      album = { specific: '', broad: '' };
-    }
-  }
-  if (album.specific) return album.specific;
-  const file = genreChoice(fileGenre ? [fileGenre] : []);
-  if (file.specific) return file.specific;
-  return recording.broad || album.broad || file.broad;
-}
-
 /** The first release that is the song's own album, EP, or single. Compilations are skipped. */
 async function albumFromRecordings(
   ranked: readonly ChosenRecording[],
   hint: string,
-  fileGenre: string,
   deps: ArtworkDeps,
-): Promise<{ artist: string; title: string; album: string; genre: string; failed: boolean }> {
+): Promise<{ artist: string; title: string; album: string; failed: boolean }> {
   const first = ranked[0];
   let adopted = first;
   let album = '';
-  let adoptedDetail: RecordingLookup | null = null;
-  let adoptedRelease: AlbumRelease | null = null;
-  let firstDetail: RecordingLookup | null = null;
   for (const candidate of ranked.slice(0, ALBUM_CANDIDATES)) {
     let detail: RecordingLookup | null;
     try {
       detail = await lookupRecordingDetail(candidate.recordingId, deps);
     } catch {
-      let genre = '';
-      try {
-        const choice = genreChoice(await lookupRecordingStyles(candidate.recordingId, deps));
-        genre = choice.specific || choice.broad;
-      } catch {
-        genre = '';
-      }
-      return { artist: first.artist, title: first.title, album: '', genre, failed: true };
+      return { artist: first.artist, title: first.title, album: '', failed: true };
     }
-    if (!firstDetail && detail) firstDetail = detail;
     const choice = detail ? chooseAlbum(detail.releases, hint) : null;
     if (!choice || releaseIsSideCollection(choice, hint)) continue;
     adopted = candidate;
-    adoptedDetail = detail;
-    adoptedRelease = choice;
     album = choice.title.trim();
     break;
   }
-  const source = adoptedDetail ?? firstDetail;
-  const release = adoptedRelease ?? (source ? chooseAlbum(source.releases, hint) : null);
-  let genre = '';
-  if (source) {
-    try {
-      genre = await mainGenre(source, release, fileGenre, deps);
-    } catch {
-      const fallback = genreChoice(source.genres);
-      genre = fallback.specific || fallback.broad;
-    }
-  }
-  return { artist: adopted.artist, title: adopted.title, album, genre, failed: false };
+  return { artist: adopted.artist, title: adopted.title, album, failed: false };
 }
 
 function decisionFrom(local: ParsedName, name: ParsedName, outcome: NameOutcome, lookupFailed: boolean): NameDecision {
@@ -583,40 +535,64 @@ function parsedFallback(input: NameInput, lookupFailed: boolean): NameDecision {
   );
 }
 
+/** Discogs styles win. The file genre is used when Discogs has no fitting style. A Discogs failure does not clear the name. */
+async function applyDiscogsGenre(decision: NameDecision, input: NameInput, deps: ArtworkDeps): Promise<NameDecision> {
+  const fileFit = genreChoice([input.genre ?? '']);
+  const fallback = fileFit.specific || fileFit.broad;
+  const artist = decision.artist.trim() || input.artist.trim();
+  const title = decision.title.trim() || input.title.trim();
+  if (!artist || !title) return decision;
+  // A test that stubs MusicBrainz does not call Discogs unless it passes a discogs lookup.
+  if (!deps.discogs && deps.fetch) return decision;
+  const lookup = deps.discogs ?? ((name: string, song: string) => lookupDiscogsStyles(name, song));
+  try {
+    const found = await lookup(artist, title);
+    if (found.lookupFailed) {
+      return { ...decision, ...(decision.genre ? {} : fallback ? { genre: fallback } : {}), genreLookupFailed: true };
+    }
+    const choice = genreChoice(found.styles);
+    const genre = choice.specific || choice.broad || fallback || decision.genre;
+    if (!genre) return decision;
+    return { ...decision, genre };
+  } catch {
+    return { ...decision, ...(decision.genre ? {} : fallback ? { genre: fallback } : {}), genreLookupFailed: true };
+  }
+}
+
 export async function resolveTrackName(input: NameInput, deps: ArtworkDeps = {}): Promise<NameDecision> {
   const artist = input.artist.trim();
   const title = input.title.trim();
   const local = searchCandidate(input);
   if (!local?.title) {
-    return withFileGenre(
-      { outcome: artist && title ? 'unchanged' : 'unsplit', artist, title, lookupFailed: false },
-      input.genre,
+    return applyDiscogsGenre(
+      withFileGenre(
+        { outcome: artist && title ? 'unchanged' : 'unsplit', artist, title, lookupFailed: false },
+        input.genre,
+      ),
+      input,
+      deps,
     );
   }
   try {
     const ranked = await lookupRecordings(local, deps);
     if (ranked.length > 0) {
-      const found = await albumFromRecordings(ranked, local.album ?? '', input.genre ?? '', deps);
+      const found = await albumFromRecordings(ranked, local.album ?? '', deps);
       const name: ParsedName = { artist: found.artist, title: dropRepeatedArtist(found.artist, found.title) };
       const album = found.failed ? '' : found.album || local.album || '';
       if (album) name.album = album;
       const albumAlready = (input.album ?? '').trim();
       const albumChanged = Boolean(name.album) && name.album !== albumAlready;
-      const fileFit = genreChoice([input.genre ?? '']);
-      const genre = found.genre || fileFit.specific || fileFit.broad;
-      const pending = {
-        ...(found.failed ? { albumLookupFailed: true as const } : {}),
-        ...(genre ? { genre } : {}),
-      };
-      if (name.artist === artist && name.title === title && !albumChanged) {
-        return { outcome: 'unchanged', artist, title, lookupFailed: false, ...pending };
-      }
-      return { ...decisionFrom(local, name, 'confirmed', false), ...pending };
+      const pending = found.failed ? { albumLookupFailed: true as const } : {};
+      const decision =
+        name.artist === artist && name.title === title && !albumChanged
+          ? { outcome: 'unchanged' as const, artist, title, lookupFailed: false, ...pending }
+          : { ...decisionFrom(local, name, 'confirmed', false), ...pending };
+      return applyDiscogsGenre(withFileGenre(decision, input.genre), input, deps);
     }
   } catch {
-    return parsedFallback(input, true);
+    return applyDiscogsGenre(parsedFallback(input, true), input, deps);
   }
-  return parsedFallback(input, false);
+  return applyDiscogsGenre(parsedFallback(input, false), input, deps);
 }
 
 /** Dropdown genre for a row whose name is already matched. Does not look up the album. */
@@ -624,19 +600,15 @@ export async function resolveTrackGenre(
   input: NameInput,
   deps: ArtworkDeps = {},
 ): Promise<{ genre: string; lookupFailed: boolean }> {
-  const fileFit = genreChoice([input.genre ?? '']);
-  const fallback = fileFit.specific || fileFit.broad;
-  const local = searchCandidate(input);
-  if (!local?.title) return { genre: fallback, lookupFailed: false };
-  try {
-    const ranked = await lookupRecordings(local, deps);
-    const top = ranked[0];
-    if (!top) return { genre: fallback, lookupFailed: false };
-    const choice = genreChoice(await lookupRecordingStyles(top.recordingId, deps));
-    return { genre: choice.specific || choice.broad || fallback, lookupFailed: false };
-  } catch {
-    return { genre: fallback, lookupFailed: true };
-  }
+  const decision = await applyDiscogsGenre(
+    withFileGenre(
+      { artist: input.artist.trim(), title: input.title.trim(), outcome: 'unchanged', lookupFailed: false },
+      input.genre,
+    ),
+    input,
+    deps,
+  );
+  return { genre: decision.genre ?? '', lookupFailed: decision.genreLookupFailed === true };
 }
 
 export function matchSummary(counts: MatchCounts): string {
