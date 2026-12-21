@@ -8,6 +8,8 @@ import { ALBUM_LOOKUP, albumIsDownloadFolder, artworkLookupKey, artworkSettled, 
 import { DEFAULT_LIBRARY_TOKENS, renderLibraryFilename, sameOutputName } from '../src/lib/library-name.ts';
 import { zipTracks } from '../src/lib/crate-zip.ts';
 import { handleCheckPro } from '../api/check-pro.js';
+import { handleConfirmCheckout } from '../api/confirm-checkout.js';
+import { sessionGrantsPro } from '../api/stripe-paid.js';
 import { emailHasPaid } from '../api/stripe-paid.js';
 import {
   PRO_COPY,
@@ -65,9 +67,9 @@ describe('pro copy', () => {
     expect(PRO_COPY.nudgeAction).toBe('Try Crate Library');
     expect(PRO_COPY.modalTitle).toBe('Upgrade to Track Tidy Pro');
     expect(PRO_COPY.modalBody).toBe('One payment unlocks Track Tidy Pro on this browser.');
-    expect(PRO_COPY.price).toBe('$4.99');
+    expect(PRO_COPY.price).toBe('$7.99');
     expect(PRO_COPY.priceTerm).toBe('/ month');
-    expect(PRO_COPY.signup).toBe('Get lifetime access');
+    expect(PRO_COPY.signup).toBe('Get monthly access');
     expect(PRO_COPY.active).toBe('Track Tidy Pro');
     expect(PRO_COPY.freePreview).toBe('Free Preview');
     expect(PRO_COPY.checkoutToast).toBe('Payment confirmed. Track Tidy Pro Lifetime is unlocked.');
@@ -328,8 +330,8 @@ describe('stripe checkout', () => {
     expect(stripeHostedUrl('https://checkout.stripe.com/c/pay/cs_test_abc')).toContain('checkout.stripe.com');
     expect(stripeHostedUrl('https://buy.stripe.com/test_example')).toContain('buy.stripe.com');
     expect(stripeHostedUrl('https://evil.example/checkout')).toBeNull();
-    expect(proSuccessUrl('http://localhost:5173')).toBe('http://localhost:5173/pro?pro_success=true');
-    expect(proSuccessUrl('http://127.0.0.1:5173/app')).toBe('http://127.0.0.1:5173/pro?pro_success=true');
+    expect(proSuccessUrl('http://localhost:5173')).toBe('http://localhost:5173/pro?session_id={CHECKOUT_SESSION_ID}');
+    expect(proSuccessUrl('http://127.0.0.1:5173/app')).toBe('http://127.0.0.1:5173/pro?session_id={CHECKOUT_SESSION_ID}');
     expect(proSuccessUrl('https://www.track-tidy.com')).toBeNull();
   });
 
@@ -359,7 +361,8 @@ describe('stripe checkout', () => {
     expect(result.status).toBe(200);
     expect(result.body.url).toBe('https://checkout.stripe.com/c/pay/cs_test_local');
     const sessionCall = calls.find((line) => line.includes('/checkout/sessions'));
-    expect(sessionCall).toContain('success_url=http%3A%2F%2Flocalhost%3A5173%2Fpro%3Fpro_success%3Dtrue');
+    expect(sessionCall).toContain('success_url=http%3A%2F%2Flocalhost%3A5173%2Fpro%3Fsession_id%3D{CHECKOUT_SESSION_ID}');
+    expect(sessionCall).toContain('allow_promotion_codes=true');
     expect(sessionCall).toContain('cancel_url=http%3A%2F%2Flocalhost%3A5173%2Fpro');
     expect(sessionCall).toContain('customer_email=dj%40example.com');
     expect(await createLocalCheckout({ secret: '', origin: 'http://localhost:5173', fetchImpl })).toMatchObject({ status: 503 });
@@ -500,8 +503,82 @@ describe('stripe restore', () => {
       return new Response(JSON.stringify({ data: [] }), { status: 200 });
     }) as typeof fetch;
     expect(await emailHasPaid('dj@example.com', 'sk_test_example', sessionPaid)).toBe(true);
+    expect(sessionGrantsPro({ status: 'complete', payment_status: 'no_payment_required' })).toBe(true);
+    expect(sessionGrantsPro({ status: 'open', payment_status: 'unpaid' })).toBe(false);
+    const promo = (async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes('customer_details')) {
+        return new Response(
+          JSON.stringify({ data: [{ status: 'complete', payment_status: 'no_payment_required' }] }),
+          { status: 200 },
+        );
+      }
+      return new Response(JSON.stringify({ data: [] }), { status: 200 });
+    }) as typeof fetch;
+    expect(await emailHasPaid('dj@example.com', 'sk_test_example', promo)).toBe(true);
     expect(await handleCheckPro('dj@example.com', '')).toMatchObject({ status: 503, body: { pro: false } });
     expect(await handleCheckPro('not-an-email', 'sk_test_example')).toMatchObject({ status: 400 });
+
+    const reference = 'tt_0123456789abcdef';
+    const confirmFetch = (async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.endsWith('/cs_test_promo1234')) {
+        return new Response(
+          JSON.stringify({
+            id: 'cs_test_promo1234',
+            status: 'complete',
+            payment_status: 'no_payment_required',
+            customer_details: { email: 'dj@example.com' },
+          }),
+          { status: 200 },
+        );
+      }
+      if (url.includes('/v1/checkout/sessions?limit=30')) {
+        return new Response(
+          JSON.stringify({
+            data: [
+              { status: 'open', payment_status: 'unpaid', client_reference_id: reference },
+              {
+                status: 'complete',
+                payment_status: 'no_payment_required',
+                client_reference_id: reference,
+                customer_email: 'dj@example.com',
+              },
+            ],
+          }),
+          { status: 200 },
+        );
+      }
+      return new Response(JSON.stringify({ data: [] }), { status: 200 });
+    }) as typeof fetch;
+    expect(
+      await handleConfirmCheckout({
+        sessionId: 'cs_test_promo1234',
+        reference: '',
+        secret: 'sk_test_example',
+        fetchImpl: confirmFetch,
+      }),
+    ).toMatchObject({ status: 200, body: { pro: true, email: 'dj@example.com' } });
+    expect(
+      await handleConfirmCheckout({
+        sessionId: '',
+        reference,
+        secret: 'sk_test_example',
+        fetchImpl: confirmFetch,
+      }),
+    ).toMatchObject({ status: 200, body: { pro: true, email: 'dj@example.com' } });
+    expect(
+      await handleConfirmCheckout({
+        sessionId: 'not-a-session',
+        reference: '',
+        secret: 'sk_test_example',
+        fetchImpl: confirmFetch,
+      }),
+    ).toMatchObject({ status: 400, body: { pro: false } });
+    expect(await handleConfirmCheckout({ sessionId: 'cs_test_promo1234', reference: '', secret: '' })).toMatchObject({
+      status: 503,
+      body: { pro: false },
+    });
   });
 });
 

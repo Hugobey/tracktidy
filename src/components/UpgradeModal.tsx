@@ -1,6 +1,6 @@
 import { useEffect, useId, useState } from 'react';
 import { armCheckoutReturn, PRO_COPY } from '../lib/pro.ts';
-import { stripeHostedUrl } from '../lib/stripe.ts';
+import { stripeHostedUrl, withClientReference } from '../lib/stripe.ts';
 import { usePro } from './pro-context.ts';
 
 function validEmail(value: string): boolean {
@@ -73,13 +73,15 @@ export function UpgradeModal() {
     const paymentLink = import.meta.env.PROD
       ? 'https://buy.stripe.com/28EcN6f1m53s94cchr1RC01'
       : 'https://buy.stripe.com/test_eVqeVe5qMgMa5S0a9j1RC00';
+    const reference = armCheckoutReturn();
+    const linked = withClientReference(paymentLink, reference);
     if (!import.meta.env.DEV) {
-      window.location.assign(paymentLink);
+      window.location.assign(linked);
       return;
     }
     setPayBusy(true);
     setNote(null);
-    let destination = paymentLink;
+    let destination = linked;
     try {
       const response = await fetch('/api/dev-checkout', {
         method: 'POST',
@@ -88,6 +90,7 @@ export function UpgradeModal() {
           origin: window.location.origin,
           email: validEmail(email) ? email.trim() : '',
           paymentLink,
+          reference,
         }),
       });
       const data: unknown = await response.json().catch(() => null);
@@ -96,7 +99,6 @@ export function UpgradeModal() {
     } catch {
       /* The test payment link still opens. */
     }
-    armCheckoutReturn();
     window.location.assign(destination);
   }
 

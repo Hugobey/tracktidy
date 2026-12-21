@@ -1,6 +1,7 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useState, type ReactNode } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import {
+  applyConfirmedPro,
   claimCheckoutReturn,
   claimPendingCheckoutReturn,
   clearProLicense,
@@ -10,6 +11,8 @@ import {
   LIBRARY_ENTRY_KEY,
   nudgeVisible,
   onProChange,
+  readCheckoutReference,
+  readCheckoutSessionId,
   readProSnapshot,
   saveEmail,
   setProEnabled,
@@ -29,15 +32,51 @@ export function ProProvider({ children }: { children: ReactNode }) {
   const [modalOpen, setModalOpen] = useState(false);
   const [upgradeNote, setUpgradeNote] = useState<string | null>(null);
   const [checkoutToast, setCheckoutToast] = useState(false);
-  const pendingChecked = useRef(false);
-
   useEffect(() => onProChange(() => setRevision((value) => value + 1)), []);
 
+  useEffect(() => {
+    const sessionId = readCheckoutSessionId(window.location.href);
+    const reference = readCheckoutReference();
+    if (!sessionId && !reference) return undefined;
+    let cancel = false;
+    const confirm = async () => {
+      const params = new URLSearchParams();
+      if (sessionId) params.set('session_id', sessionId);
+      if (reference) params.set('reference', reference);
+      for (let attempt = 0; attempt < 4 && !cancel; attempt += 1) {
+        try {
+          const response = await fetch(`/api/confirm-checkout?${params.toString()}`);
+          const body: unknown = await response.json().catch(() => null);
+          const data = body && typeof body === 'object' ? (body as { pro?: boolean; email?: string }) : {};
+          if (data.pro === true) {
+            applyConfirmedPro(typeof data.email === 'string' ? data.email : '');
+            trackEvent('pro_license_activated');
+            setRevision((value) => value + 1);
+            setCheckoutToast(true);
+            const url = new URL(window.location.href);
+            url.searchParams.delete('session_id');
+            url.searchParams.delete('upgrade');
+            if (window.location.pathname !== '/pro') url.pathname = '/pro';
+            const next = `${url.pathname}${url.search}${url.hash}`;
+            const current = `${location.pathname}${location.search}${location.hash}`;
+            if (current !== next) navigate(next, { replace: true });
+            return;
+          }
+          if (response.status === 400 || response.status === 503) return;
+        } catch {
+          /* The session can appear a moment after Stripe redirects. */
+        }
+        await new Promise((resolve) => window.setTimeout(resolve, 1000));
+      }
+    };
+    void confirm();
+    return () => {
+      cancel = true;
+    };
+  }, [location.hash, location.pathname, location.search, navigate]);
+
   useLayoutEffect(() => {
-    if (!pendingChecked.current) {
-      pendingChecked.current = true;
-      if (claimPendingCheckoutReturn()) setRevision((value) => value + 1);
-    }
+    if (claimPendingCheckoutReturn()) setRevision((value) => value + 1);
     if (window.location.pathname !== '/pro') return;
     const claim = claimCheckoutReturn();
     if (claim.unlocked) {

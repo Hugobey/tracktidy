@@ -16,7 +16,21 @@ export function localCheckoutOrigin(value) {
 export function proSuccessUrl(origin) {
   const base = localCheckoutOrigin(origin);
   if (!base) return null;
-  return `${base}/pro?pro_success=true`;
+  return `${base}/pro?session_id={CHECKOUT_SESSION_ID}`;
+}
+
+/** Stripe replaces the placeholder only when the braces stay literal. */
+export function stripeFormBody(fields) {
+  return fields
+    .map(([key, value]) => {
+      const encoded = encodeURIComponent(value);
+      if (key !== 'success_url' || !value.includes('{CHECKOUT_SESSION_ID}')) {
+        return `${encodeURIComponent(key)}=${encoded}`;
+      }
+      const [head, tail = ''] = value.split('{CHECKOUT_SESSION_ID}');
+      return `${encodeURIComponent(key)}=${encodeURIComponent(head)}{CHECKOUT_SESSION_ID}${encodeURIComponent(tail)}`;
+    })
+    .join('&');
 }
 
 function paymentLinkHint(value) {
@@ -37,7 +51,7 @@ async function stripeRequest(secret, url, body, fetchImpl) {
       Authorization: `Bearer ${secret}`,
       ...(body ? { 'Content-Type': 'application/x-www-form-urlencoded' } : {}),
     },
-    body: body ? body.toString() : undefined,
+    body: body ? (typeof body === 'string' ? body : body.toString()) : undefined,
   });
   const json = await response.json().catch(() => null);
   if (!response.ok) {
@@ -53,7 +67,7 @@ async function stripeRequest(secret, url, body, fetchImpl) {
  * Opens a one-off Checkout Session for the same price as the test Payment Link.
  * The session returns to this machine's crate. It does not change the Payment Link.
  */
-export async function createLocalCheckout({ secret, origin, email, paymentLinkUrl, fetchImpl = fetch }) {
+export async function createLocalCheckout({ secret, origin, email, paymentLinkUrl, reference, fetchImpl = fetch }) {
   if (typeof secret !== 'string' || !secret.startsWith('sk_')) {
     return { status: 503, body: { error: 'Checkout is not connected on this build yet.' } };
   }
@@ -69,15 +83,19 @@ export async function createLocalCheckout({ secret, origin, email, paymentLinkUr
     const items = await stripeRequest(secret, `${LINKS}/${match.id}/line_items?limit=5`, null, fetchImpl);
     const price = items?.data?.[0]?.price?.id;
     if (typeof price !== 'string' || !price) return { status: 503, body: { error: 'The Stripe payment link has no price.' } };
-    const form = new URLSearchParams();
-    form.set('mode', 'payment');
-    form.set('line_items[0][price]', price);
-    form.set('line_items[0][quantity]', '1');
-    form.set('success_url', success);
-    form.set('cancel_url', `${base}/pro`);
+    const fields = [
+      ['mode', 'payment'],
+      ['line_items[0][price]', price],
+      ['line_items[0][quantity]', '1'],
+      ['success_url', success],
+      ['cancel_url', `${base}/pro`],
+      ['allow_promotion_codes', 'true'],
+    ];
     const trimmed = typeof email === 'string' ? email.trim() : '';
-    if (trimmed) form.set('customer_email', trimmed);
-    const session = await stripeRequest(secret, SESSIONS, form, fetchImpl);
+    if (trimmed) fields.push(['customer_email', trimmed]);
+    const ref = typeof reference === 'string' ? reference.trim() : '';
+    if (/^tt_[a-z0-9]{16,64}$/.test(ref)) fields.push(['client_reference_id', ref]);
+    const session = await stripeRequest(secret, SESSIONS, stripeFormBody(fields), fetchImpl);
     if (typeof session?.url !== 'string' || !session.url.startsWith('https://')) {
       return { status: 502, body: { error: 'Stripe did not return a checkout link.' } };
     }

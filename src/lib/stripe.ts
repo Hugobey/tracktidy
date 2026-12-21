@@ -15,6 +15,19 @@ export function stripeCheckoutConfigured(raw = process.env.NEXT_PUBLIC_STRIPE_PA
   return stripePaymentUrl('dj@example.com', raw) !== null;
 }
 
+/** Adds this browser's stamp to a Payment Link. Checkout Sessions keep their own return URL. */
+export function withClientReference(raw: string, reference: string): string {
+  if (!/^tt_[a-z0-9]{16,64}$/.test(reference)) return raw;
+  try {
+    const url = new URL(raw);
+    if (url.protocol !== 'https:' || url.hostname !== 'buy.stripe.com') return raw;
+    url.searchParams.set('client_reference_id', reference);
+    return url.toString();
+  } catch {
+    return raw;
+  }
+}
+
 /** A Stripe-hosted checkout URL. Anything else is ignored. */
 export function stripeHostedUrl(value: unknown): string | null {
   if (typeof value !== 'string' || !value.trim()) return null;

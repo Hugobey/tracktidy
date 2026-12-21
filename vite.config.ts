@@ -6,6 +6,7 @@ import remarkMdxFrontmatter from 'remark-mdx-frontmatter';
 import { loadEnv, type Plugin } from 'vite';
 import { defineConfig } from 'vitest/config';
 import { handleCheckPro } from './api/check-pro.js';
+import { handleConfirmCheckout } from './api/confirm-checkout.js';
 import { handleDiscogsCover } from './api/discogs-cover.js';
 import { handleDiscogsGenre } from './api/discogs-genre.js';
 import { handleAudioGenre } from './server/audio-genre.js';
@@ -163,6 +164,26 @@ function stripeDevApi(secret: string, paymentLink: string, discogsToken: string)
           }
           const params = new URL(raw, 'http://127.0.0.1').searchParams;
           void handleDiscogsGenre(params.get('artist'), params.get('title'), discogsToken).then((result) => {
+            res.statusCode = result.status;
+            res.setHeader('Content-Type', 'application/json');
+            res.setHeader('Cache-Control', 'no-store');
+            res.end(JSON.stringify(result.body));
+          });
+          return;
+        }
+        if (raw.startsWith('/api/confirm-checkout')) {
+          if (req.method !== 'GET') {
+            res.statusCode = 405;
+            res.setHeader('Content-Type', 'application/json');
+            res.end(JSON.stringify({ pro: false, error: 'Use a GET request.' }));
+            return;
+          }
+          const params = new URL(raw, 'http://127.0.0.1').searchParams;
+          void handleConfirmCheckout({
+            sessionId: params.get('session_id') ?? '',
+            reference: params.get('reference') ?? '',
+            secret,
+          }).then((result) => {
             res.statusCode = result.status;
             res.setHeader('Content-Type', 'application/json');
             res.setHeader('Cache-Control', 'no-store');

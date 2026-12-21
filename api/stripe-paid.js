@@ -6,8 +6,11 @@ function listData(body) {
   return body && Array.isArray(body.data) ? body.data : [];
 }
 
-function sessionPaid(session) {
-  return session?.payment_status === 'paid';
+/** A finished checkout. A full promo code is complete with no charge. */
+export function sessionGrantsPro(session) {
+  if (!session || session.status === 'open' || session.status === 'expired') return false;
+  if (session.status && session.status !== 'complete') return false;
+  return session.payment_status === 'paid' || session.payment_status === 'no_payment_required';
 }
 
 function chargePaid(charge) {
@@ -48,7 +51,7 @@ export async function emailHasPaid(email, secret, fetchImpl = fetch) {
       limit: '20',
     }).toString()}`,
   );
-  if (listData(byEmail).some(sessionPaid)) return true;
+  if (listData(byEmail).some(sessionGrantsPro)) return true;
 
   const customers = await stripeGet(`${CUSTOMERS}?${new URLSearchParams({ email, limit: '10' }).toString()}`);
   for (const customer of listData(customers)) {
@@ -57,7 +60,7 @@ export async function emailHasPaid(email, secret, fetchImpl = fetch) {
     const charges = await stripeGet(`${CHARGES}?${new URLSearchParams({ customer: id, limit: '20' }).toString()}`);
     if (listData(charges).some(chargePaid)) return true;
     const sessions = await stripeGet(`${SESSIONS}?${new URLSearchParams({ customer: id, limit: '20' }).toString()}`);
-    if (listData(sessions).some(sessionPaid)) return true;
+    if (listData(sessions).some(sessionGrantsPro)) return true;
   }
 
   const found = await stripeGetSoft(

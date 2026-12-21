@@ -11,6 +11,8 @@ export const LIBRARY_ENTRY_KEY = 'tt_library_entry';
 export const CHECKOUT_TOAST_KEY = 'tt_checkout_toast';
 /** Set just before leaving for Stripe. The demo Payment Link returns to `/pro` with no query. */
 export const CHECKOUT_PENDING_KEY = 'tt_checkout_pending';
+/** This browser's Checkout Session stamp. Stripe echoes it on the paid session. */
+export const CHECKOUT_REF_KEY = 'tt_checkout_ref';
 /** Local Vite only. `free` turns off the automatic Pro preview. Absent stays Pro. */
 export const DEV_PLAN_KEY = 'tt_dev_plan';
 const CHECKOUT_PENDING_MS = 2 * 60 * 60 * 1000;
@@ -32,9 +34,9 @@ export const PRO_COPY = {
   nudgeLater: 'Maybe later',
   modalTitle: 'Upgrade to Track Tidy Pro',
   modalBody: 'One payment unlocks Track Tidy Pro on this browser.',
-  price: '$4.99',
+  price: '$7.99',
   priceTerm: '/ month',
-  signup: 'Get lifetime access',
+  signup: 'Get monthly access',
   perkUploads: 'Unlimited track uploads',
   perkZip: 'Unlimited ZIP exports',
   perkDetect: 'AI cleanup, BPM & key detection',
@@ -300,13 +302,46 @@ export function readNavigationKind(): CheckoutNavigation {
   return 'unknown';
 }
 
-/** Remember that this tab is leaving for Stripe, so a bare return to the local crate can unlock Pro. */
-export function armCheckoutReturn(session: Store | null = browserStore('session')): void {
+export function isCheckoutReference(value: string): boolean {
+  return /^tt_[a-z0-9]{16,64}$/.test(value);
+}
+
+export function readCheckoutReference(session: Store | null = browserStore('session')): string | null {
+  const value = session?.getItem(CHECKOUT_REF_KEY)?.trim() ?? '';
+  return isCheckoutReference(value) ? value : null;
+}
+
+/** Remember that this tab is leaving for Stripe, and stamp the session we will ask Stripe about. */
+export function armCheckoutReturn(session: Store | null = browserStore('session')): string {
+  const reference = `tt_${crypto.randomUUID().replace(/-/g, '')}`;
   try {
     session?.setItem(CHECKOUT_PENDING_KEY, String(Date.now()));
+    session?.setItem(CHECKOUT_REF_KEY, reference);
   } catch {
-    /* The paid return can still unlock when the address carries pro_success. */
+    /* The paid return can still unlock when the address carries the checkout session. */
   }
+  return reference;
+}
+
+/** A confirmed Stripe session unlocks this browser, including after a full promo code. */
+export function applyConfirmedPro(
+  email: string,
+  local: Store | null = browserStore('local'),
+  session: Store | null = browserStore('session'),
+): void {
+  setProEnabled(true, local);
+  const next = email.trim();
+  if (next) saveEmail(next, local);
+  try {
+    session?.setItem(CRATE_OPEN_KEY, '1');
+    session?.setItem(BANNER_KEY, '1');
+    session?.setItem(LIBRARY_ENTRY_KEY, '1');
+    session?.removeItem(CHECKOUT_PENDING_KEY);
+    session?.removeItem(CHECKOUT_REF_KEY);
+  } catch {
+    /* Pro is already stored. The banner can miss this return. */
+  }
+  notifyProChange();
 }
 
 function localDemoHost(hostname: string): boolean {
