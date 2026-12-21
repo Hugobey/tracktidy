@@ -221,7 +221,7 @@ export function artworkSettled(row: ArtworkRow, finished: ReadonlySet<string>): 
 
 /**
  * Cover lookup for the rows this crate will actually read.
- * `enabled` stays false for the demo crate, which does not call MusicBrainz.
+ * `enabled` stays false for the demo crate, which does not call Discogs.
  */
 export function artworkStep(input: {
   enabled: boolean;

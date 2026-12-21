@@ -34,7 +34,7 @@ type Tools = {
   bytesEqual: typeof import('../lib/artwork.ts').bytesEqual;
   fitArtwork: typeof import('../lib/artwork.ts').fitArtwork;
   loadArtwork: typeof import('../lib/artwork.ts').loadArtwork;
-  searchArtwork: typeof import('../lib/artwork.ts').searchArtwork;
+  searchDiscogsArtwork: typeof import('../lib/artwork.ts').searchDiscogsArtwork;
   writeTrack: typeof import('../lib/id3.ts').writeTrack;
 };
 
@@ -63,7 +63,7 @@ function tools(): Promise<Tools> {
         bytesEqual: artwork.bytesEqual,
         fitArtwork: artwork.fitArtwork,
         loadArtwork: artwork.loadArtwork,
-        searchArtwork: artwork.searchArtwork,
+        searchDiscogsArtwork: artwork.searchDiscogsArtwork,
         writeTrack: id3.writeTrack,
       }))
       .catch((error: unknown) => {
@@ -700,7 +700,7 @@ export function TrackSessionProvider({ children }: { children: ReactNode }) {
     setArtworkNote(null);
     const lib = await tools();
     try {
-      const hits = await lib.searchArtwork({
+      const hits = await lib.searchDiscogsArtwork({
         artist: fields.artist,
         title: fields.title,
         album: fields.album,

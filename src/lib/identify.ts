@@ -8,7 +8,7 @@ import {
   type RecordingLookup,
   type RecordingName,
 } from './artwork.ts';
-import { lookupDiscogsStyles } from './discogs.ts';
+import { lookupDiscogsStyles, type DiscogsRelease } from './discogs.ts';
 
 export type ParsedName = {
   artist: string;
@@ -634,6 +634,42 @@ export async function resolveTrackGenre(
   return { genre: decision.genre ?? '', lookupFailed: decision.genreLookupFailed === true };
 }
 
+/**
+ * Artist and title stay as parsed. Discogs supplies the studio album, the genre, and the cover.
+ * This path does not call MusicBrainz.
+ */
+export async function resolveDiscogsTrack(
+  input: NameInput,
+  deps: ArtworkDeps = {},
+): Promise<NameDecision & { cover: string }> {
+  const decision = parsedFallback(input, false);
+  const artist = decision.artist.trim() || input.artist.trim();
+  const title = decision.title.trim() || input.title.trim();
+  if (!artist || !title) return { ...decision, cover: '' };
+  if (!deps.discogs && deps.fetch) return { ...decision, cover: '' };
+  const lookup =
+    deps.discogs ??
+    ((name: string, song: string) => lookupDiscogsStyles(name, song) as Promise<DiscogsRelease>);
+  try {
+    const found = await lookup(artist, title);
+    if (found.lookupFailed) {
+      return { ...decision, lookupFailed: true, genreLookupFailed: true, albumLookupFailed: true, cover: '' };
+    }
+    const choice = genreChoice(found.styles);
+    const genre = choice.specific || choice.broad || decision.genre;
+    const album = (found.album ?? '').trim();
+    const next: NameDecision = { ...decision, lookupFailed: false };
+    if (genre) next.genre = genre;
+    if (album && album !== (next.album ?? '').trim()) {
+      next.album = album;
+      if (next.outcome === 'unchanged' || next.outcome === 'matched') next.outcome = 'confirmed';
+    }
+    return { ...next, cover: found.cover ?? '' };
+  } catch {
+    return { ...decision, lookupFailed: true, genreLookupFailed: true, albumLookupFailed: true, cover: '' };
+  }
+}
+
 export function matchSummary(counts: MatchCounts): string {
   const genres = counts.genre ?? 0;
   if (counts.matched === 0 && counts.confirmed === 0 && counts.unsplit === 0 && genres === 0) {
@@ -642,7 +678,7 @@ export function matchSummary(counts: MatchCounts): string {
   const parts: string[] = [];
   if (counts.confirmed > 0) {
     const noun = counts.confirmed === 1 ? 'track' : 'tracks';
-    parts.push(`MusicBrainz set the artist, title, and album on ${counts.confirmed} ${noun}.`);
+    parts.push(`Discogs set the album on ${counts.confirmed} ${noun}.`);
   }
   if (genres > 0) {
     const noun = genres === 1 ? 'track' : 'tracks';
@@ -654,10 +690,10 @@ export function matchSummary(counts: MatchCounts): string {
     parts.push(`${parsed} ${noun} the name parsed from the file.`);
   }
   if (counts.lookupFailed && parsed > 0 && counts.confirmed === 0) {
-    parts.push('MusicBrainz did not answer, so the names stay as parsed.');
+    parts.push('Discogs did not answer, so the names stay as parsed.');
   }
   if (counts.confirmed > 0 && counts.lookupFailed) {
-    parts.push('MusicBrainz stopped answering, so the rest stay as parsed.');
+    parts.push('Discogs stopped answering, so the rest stay as parsed.');
   }
   if (counts.unsplit > 0) {
     const noun = counts.unsplit === 1 ? 'track' : 'tracks';

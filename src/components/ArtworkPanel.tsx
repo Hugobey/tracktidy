@@ -2,7 +2,7 @@ import { useRef, useState } from 'react';
 import {
   fitArtwork,
   loadArtwork,
-  searchArtwork,
+  searchDiscogsArtwork,
   sniffImage,
   type ArtworkHit,
   type ImageMime,
@@ -93,7 +93,7 @@ export function ArtworkPanel({
     setHits([]);
     replaceStaged(null);
     try {
-      const found = await searchArtwork({ artist, title, album, remix });
+      const found = await searchDiscogsArtwork({ artist, title, album, remix });
       setHits(found);
       if (found.length === 0) {
         setError('No reliable artwork match was found for this artist and title. You can upload an image instead.');

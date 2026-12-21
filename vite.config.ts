@@ -6,6 +6,7 @@ import remarkMdxFrontmatter from 'remark-mdx-frontmatter';
 import { loadEnv, type Plugin } from 'vite';
 import { defineConfig } from 'vitest/config';
 import { handleCheckPro } from './api/check-pro.js';
+import { handleDiscogsCover } from './api/discogs-cover.js';
 import { handleDiscogsGenre } from './api/discogs-genre.js';
 import { createLocalCheckout } from './api/dev-checkout.js';
 import { prerenderDist } from './scripts/prerender-routes.ts';
@@ -89,6 +90,27 @@ function stripeDevApi(secret: string, paymentLink: string, discogsToken: string)
               res.setHeader('Content-Type', 'application/json');
               res.end(JSON.stringify({ error: 'The checkout request could not be read.' }));
             });
+          return;
+        }
+        if (raw.startsWith('/api/discogs-cover')) {
+          if (req.method !== 'GET') {
+            res.statusCode = 405;
+            res.setHeader('Content-Type', 'application/json');
+            res.end(JSON.stringify({ error: 'Use a GET request.' }));
+            return;
+          }
+          const src = new URL(raw, 'http://127.0.0.1').searchParams.get('src');
+          void handleDiscogsCover(src).then((result) => {
+            res.statusCode = result.status;
+            res.setHeader('Cache-Control', result.status === 200 ? 'public, max-age=86400' : 'no-store');
+            if (result.status !== 200 || !result.body) {
+              res.setHeader('Content-Type', 'application/json');
+              res.end(JSON.stringify({ error: 'That cover could not be loaded.' }));
+              return;
+            }
+            res.setHeader('Content-Type', result.type);
+            res.end(Buffer.from(result.body));
+          });
           return;
         }
         if (raw.startsWith('/api/discogs-genre')) {

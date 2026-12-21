@@ -1,3 +1,5 @@
+import { lookupDiscogsRelease } from './discogs.ts';
+
 export type ImageMime = 'image/jpeg' | 'image/png';
 
 export type ArtworkQuery = {
@@ -29,7 +31,10 @@ export type ArtworkDeps = {
   sleep?: (ms: number) => Promise<void>;
   now?: () => number;
   /** Discogs styles for the genre column. Tests pass this so they do not call the server. */
-  discogs?: (artist: string, title: string) => Promise<{ styles: string[]; lookupFailed: boolean }>;
+  discogs?: (
+    artist: string,
+    title: string,
+  ) => Promise<{ styles: string[]; album?: string; cover?: string; lookupFailed: boolean }>;
   /** Name and album only. The genre column is a separate Discogs call. */
   skipDiscogs?: boolean;
 };
@@ -598,6 +603,30 @@ export async function searchArtwork(query: ArtworkQuery, deps: ArtworkDeps = {})
     .map((entry) => entry.hit);
   resultCache.set(key, hits);
   return hits;
+}
+
+/** Cover from Discogs. The browser loads the image through TrackTidy, not from MusicBrainz. */
+export async function searchDiscogsArtwork(query: ArtworkQuery): Promise<ArtworkHit[]> {
+  const artist = query.artist.trim();
+  const title = query.title.trim();
+  if (!artist || !title) {
+    throw new ArtworkSearchError('Add an artist and a title, then search again.');
+  }
+  const found = await lookupDiscogsRelease(artist, title);
+  if (found.lookupFailed) {
+    throw new ArtworkSearchError('Discogs is busy. Wait a moment and try again.');
+  }
+  if (!found.cover) return [];
+  const label = found.album || title;
+  return [
+    {
+      releaseId: label,
+      releaseTitle: label,
+      artist,
+      thumbUrl: found.cover,
+      imageUrl: found.cover,
+    },
+  ];
 }
 
 async function fetchImage(url: string, fetchImpl: FetchLike): Promise<{ bytes: Uint8Array; mime: ImageMime }> {

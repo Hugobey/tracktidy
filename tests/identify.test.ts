@@ -4,6 +4,7 @@ import {
   adoptRecording,
   localProposal,
   matchSummary,
+  resolveDiscogsTrack,
   resolveTrackGenre,
   resolveTrackName,
   splitArtistTitle,
@@ -1177,16 +1178,44 @@ describe('recording confirmation', () => {
   });
 });
 
+describe('Discogs catalog', () => {
+  it('writes the studio album and genre without calling MusicBrainz', async () => {
+    let fetched = false;
+    const decision = await resolveDiscogsTrack(
+      { sourceName: 'Kavinsky - Nightcall.mp3', artist: 'Kavinsky', title: 'Nightcall', album: 'Downloads' },
+      {
+        fetch: async () => {
+          fetched = true;
+          return new Response('', { status: 503 });
+        },
+        discogs: async () => ({
+          styles: ['House', 'Electro'],
+          album: 'Outrun',
+          cover: 'https://i.discogs.com/outrun.jpg',
+          lookupFailed: false,
+        }),
+      },
+    );
+    expect(fetched).toBe(false);
+    expect(decision.artist).toBe('Kavinsky');
+    expect(decision.title).toBe('Nightcall');
+    expect(decision.album).toBe('Outrun');
+    expect(decision.genre).toBe('House');
+    expect(decision.cover).toBe('https://i.discogs.com/outrun.jpg');
+    expect(decision.lookupFailed).toBe(false);
+  });
+});
+
 describe('match summary', () => {
   it('describes what the crate pass did', () => {
     expect(matchSummary({ matched: 0, confirmed: 0, unsplit: 0, unchanged: 4, lookupFailed: false })).toBe(
       'These tracks already have an artist and a title.',
     );
     expect(matchSummary({ matched: 8, confirmed: 5, unsplit: 2, unchanged: 1, lookupFailed: false })).toBe(
-      'MusicBrainz set the artist, title, and album on 5 tracks. 3 tracks keep the name parsed from the file. 2 tracks had no artist and title to split.',
+      'Discogs set the album on 5 tracks. 3 tracks keep the name parsed from the file. 2 tracks had no artist and title to split.',
     );
     expect(matchSummary({ matched: 1, confirmed: 0, unsplit: 0, unchanged: 0, lookupFailed: true })).toBe(
-      '1 track keeps the name parsed from the file. MusicBrainz did not answer, so the names stay as parsed.',
+      '1 track keeps the name parsed from the file. Discogs did not answer, so the names stay as parsed.',
     );
   });
 });

@@ -1,23 +1,52 @@
+export type DiscogsRelease = {
+  styles: string[];
+  album: string;
+  /** Same-origin cover URL. Empty when Discogs has no usable image. */
+  cover: string;
+  lookupFailed: boolean;
+};
+
+/** Browser path for a Discogs image. Anything else is refused so the page never fetches i.discogs.com. */
+export function discogsCoverSrc(remote: string): string {
+  try {
+    const url = new URL(remote);
+    if (url.protocol !== 'https:' || url.hostname !== 'i.discogs.com' || url.username || url.password) return '';
+    if (url.pathname.toLowerCase().includes('spacer')) return '';
+    return `/api/discogs-cover?src=${encodeURIComponent(url.toString())}`;
+  } catch {
+    return '';
+  }
+}
+
+/** Album, styles, and cover from one Discogs search. The token stays on the server. */
+export async function lookupDiscogsRelease(artist: string, title: string): Promise<DiscogsRelease> {
+  const name = artist.trim();
+  const song = title.trim();
+  const empty = { styles: [], album: '', cover: '', lookupFailed: false };
+  if (!name || !song) return empty;
+  try {
+    const params = new URLSearchParams({ artist: name, title: song });
+    const response = await fetch(`/api/discogs-genre?${params}`);
+    if (response.status === 429 || response.status >= 500) return { ...empty, lookupFailed: true };
+    if (!response.ok) return { ...empty, lookupFailed: true };
+    const body: unknown = await response.json();
+    const record = body && typeof body === 'object' ? body : {};
+    const styles =
+      'styles' in record && Array.isArray(record.styles)
+        ? record.styles.filter((item): item is string => typeof item === 'string' && item.trim().length > 0)
+        : [];
+    const album = 'album' in record && typeof record.album === 'string' ? record.album.trim() : '';
+    const remote = 'cover' in record && typeof record.cover === 'string' ? record.cover.trim() : '';
+    return { styles, album, cover: discogsCoverSrc(remote), lookupFailed: false };
+  } catch {
+    return { ...empty, lookupFailed: true };
+  }
+}
+
 /** Styles from Discogs for one song. The token stays on the server. */
 export async function lookupDiscogsStyles(
   artist: string,
   title: string,
-): Promise<{ styles: string[]; lookupFailed: boolean }> {
-  const name = artist.trim();
-  const song = title.trim();
-  if (!name || !song) return { styles: [], lookupFailed: false };
-  try {
-    const params = new URLSearchParams({ artist: name, title: song });
-    const response = await fetch(`/api/discogs-genre?${params}`);
-    if (response.status === 429 || response.status >= 500) return { styles: [], lookupFailed: true };
-    if (!response.ok) return { styles: [], lookupFailed: true };
-    const body: unknown = await response.json();
-    const styles =
-      body && typeof body === 'object' && 'styles' in body && Array.isArray(body.styles)
-        ? body.styles.filter((item): item is string => typeof item === 'string' && item.trim().length > 0)
-        : [];
-    return { styles, lookupFailed: false };
-  } catch {
-    return { styles: [], lookupFailed: true };
-  }
+): Promise<{ styles: string[]; album?: string; cover?: string; lookupFailed: boolean }> {
+  return lookupDiscogsRelease(artist, title);
 }

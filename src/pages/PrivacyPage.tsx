@@ -27,11 +27,9 @@ export default function PrivacyPage() {
         Choosing an MP3 reads that file on your device. The page uses the Web Audio API, a local metadata parser, and
         a local tempo detector. Tag edits are written into a new download on your device. The audio is not
         re-encoded. TrackTidy does not upload the file or its filename to a TrackTidy server, and it does not put
-        them in analytics events. An artist and title leave this device for a MusicBrainz lookup, and again for a
-        Discogs genre lookup that goes through TrackTidy. Artwork search does that when you open an MP3 that has no
-        artwork, and again if you click Find artwork. Match names does that when a track is added to the crate, and
-        again if you click Match names. Match names sends the song title, and the artist name when the filename or
-        the tags contain one. The audio is not sent.
+        them in analytics events. An artist and title leave this device for a Discogs lookup that goes through
+        TrackTidy. That lookup runs when a track is added to the crate, when you click Match names, when an MP3 has
+        no artwork, and when you click Find artwork. The audio is not sent.
       </p>
       <p>
         WAV, AIFF, FLAC, M4A, and other unsupported files are refused in the browser and are not sent anywhere. There
@@ -66,31 +64,23 @@ export default function PrivacyPage() {
       </p>
       <h3>Artwork search</h3>
       <p>
-        If the MP3 has no artwork, and the artist and title are filled in, the browser looks up a cover without another
-        click. The crate does the same lookup for each loaded track that has no artwork. Find artwork does the same
-        lookup when you click it. The request sends the artist and title, and the
-        album and remix name when those fields have text, to the MusicBrainz web service. A chosen or matched cover is
-        downloaded from the Cover Art Archive (Internet Archive). The audio file is not sent. TrackTidy does not keep
-        the query or the image. You can remove the cover or replace it before you download. The legal basis is that
-        you asked for the lookup by opening a file without artwork, or by clicking Find artwork (GDPR Article 6(1)(b)).
-        MusicBrainz and the Internet Archive are separate services with their own policies. If nothing reliable
+        If the MP3 has no artwork, and the artist and title are filled in, the browser asks TrackTidy for a cover. The
+        crate does the same lookup for each loaded track that has no artwork. Find artwork does the same lookup when
+        you click it. TrackTidy asks Discogs and does not keep the query. The image is loaded through TrackTidy so it
+        can be saved in the file. The audio file is not sent. You can remove the cover or replace it before you
+        download. The legal basis is that you asked for the lookup by opening a file without artwork, or by clicking
+        Find artwork (GDPR Article 6(1)(b)). Discogs is a separate service with its own policy. If nothing reliable
         matches, you can upload a JPEG or PNG from this computer instead. That upload stays in the browser.
       </p>
       <h3>Match names</h3>
       <p>
-        Match names reads the filename and the artist and title tags, removes common YouTube wording, and looks the
-        song up on MusicBrainz. The artist written on the track is the artist MusicBrainz names, and the title is the
-        recording title MusicBrainz returns. A remix, radio edit, extended mix, or live cut stays as parsed when
-        MusicBrainz has no recording under that longer title. A follow-up request asks for that recording's releases.
-        The album written on the track is the official album or EP. A compilation, live album, or bootleg is skipped
-        when a studio album is listed. A soundtrack named in the filename is kept when MusicBrainz lists that release.
-        An album tag that is the download folder, or the same playlist name on each track, is replaced with the album
-        for that recording. The genre written on the track is the Discogs style that matches the genre list. The
-        browser sends the artist and title to TrackTidy, which asks Discogs and does not keep the query. The first
-        MusicBrainz request sends the song title, and the artist name when one was parsed. TrackTidy does not keep
-        that query either. The legal basis is that you asked for the lookup by
-        adding the file to the crate, or by clicking Match names (GDPR Article 6(1)(b)). If MusicBrainz does not
-        answer, the parsed name is still applied.
+        Match names reads the filename and the artist and title tags and removes common YouTube wording. The artist
+        and title written on the track come from that filename and those tags. The album is the Discogs studio album
+        when one is listed. A compilation is skipped. A folder or playlist name in the album tag is replaced with
+        that album. The genre written on the track is the Discogs style that matches the genre list. The browser
+        sends the artist and title to TrackTidy, which asks Discogs and does not keep the query. The legal basis is
+        that you asked for the lookup by adding the file to the crate, or by clicking Match names (GDPR Article
+        6(1)(b)). If Discogs does not answer, the parsed name is kept.
       </p>
       <h3>Filename template</h3>
       <p>

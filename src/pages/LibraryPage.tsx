@@ -58,8 +58,8 @@ import {
 import { takeEditorFields } from '../lib/library-link.ts';
 import { loadCrate, packCrate, saveCrate, unpackCrate } from '../lib/library-store.ts';
 import { useWorkspace } from '../context/WorkspaceContext.tsx';
-import { searchArtwork } from '../lib/artwork.ts';
-import { matchSummary, resolveTrackGenre, resolveTrackName, type MatchCounts, type NameDecision } from '../lib/identify.ts';
+import { searchDiscogsArtwork } from '../lib/artwork.ts';
+import { matchSummary, resolveDiscogsTrack, type MatchCounts, type NameDecision } from '../lib/identify.ts';
 import { stopPreview } from '../lib/preview-audio.ts';
 import { readTrack } from '../lib/metadata.ts';
 import { maxFileBytes, rejectionMessage } from '../lib/mp3.ts';
@@ -823,7 +823,7 @@ export default function LibraryPage() {
         }
         let url: string | null = null;
         try {
-          const hits = await searchArtwork({
+          const hits = await searchDiscogsArtwork({
             artist,
             title,
             album: latest.fields.album,
@@ -991,7 +991,7 @@ export default function LibraryPage() {
     return false;
   }
 
-  /** Discogs fills the genre first. MusicBrainz is only the artist, title, and album, and a busy response does not block the genre. */
+  /** Discogs fills the genre, the album, and the cover. MusicBrainz is not called. */
   function scheduleMatchNames() {
     if (!hydratedRef.current || kindRef.current !== 'files') return;
     if (draining.current) return;
@@ -1021,33 +1021,28 @@ export default function LibraryPage() {
             continue;
           }
           let current = latest;
-          if (needsGenre) {
-            const found = await resolveTrackGenre(matchInput(latest, shared));
-            if (matchGen.current !== generation) return;
-            current = rowsRef.current.find((row) => row.id === track.id) ?? latest;
-            if (found.lookupFailed) noteGenreMiss(current.id);
-            else genreDone.current.add(current.id);
-            if (found.genre && found.genre !== current.fields.genre) {
-              current = withGenre(current, found.genre, !found.lookupFailed);
-              setRows(rowsRef.current.map((row) => (row.id === current.id ? current : row)));
-            }
-          }
-          if (!needsName) {
-            publishMatchProgress(true);
-            continue;
-          }
-          const decision = await resolveTrackName(matchInput(current, shared), { skipDiscogs: true });
+          const decision = await resolveDiscogsTrack(matchInput(current, shared));
           if (matchGen.current !== generation) return;
           current = rowsRef.current.find((row) => row.id === track.id) ?? current;
-          const nameMissed = decision.lookupFailed || decision.albumLookupFailed === true;
-          const albumDone = noteAlbumAttempt(current.id, nameMissed);
-          if (trackNeedsNameMatch(current)) {
-            const named = withMatchedName(
-              current,
-              { ...decision, genre: current.fields.genre || decision.genre },
-              albumDone,
-            );
-            setRows(rowsRef.current.map((row) => (row.id === current.id ? named : row)));
+          const failed = decision.lookupFailed || decision.genreLookupFailed === true;
+          if (needsGenre) {
+            if (failed) noteGenreMiss(current.id);
+            else genreDone.current.add(current.id);
+          }
+          let next = current;
+          if (needsGenre && !failed && decision.genre && decision.genre !== next.fields.genre) {
+            next = withGenre(next, decision.genre, true);
+          }
+          if (needsName) {
+            const nameMissed = decision.lookupFailed || decision.albumLookupFailed === true;
+            const albumDone = noteAlbumAttempt(current.id, nameMissed);
+            if (trackNeedsNameMatch(current)) {
+              next = withMatchedName(next, { ...decision, genre: next.fields.genre }, albumDone);
+            }
+          }
+          if (!failed && decision.cover && !next.coverUrl) next = { ...next, coverUrl: decision.cover };
+          if (next !== current) {
+            setRows(rowsRef.current.map((row) => (row.id === next.id ? next : row)));
           }
           publishMatchProgress(true);
         }
@@ -1546,17 +1541,26 @@ export default function LibraryPage() {
       const shared = crateAlbumKeys(rowsRef.current);
       const albumMissed = new Set<string>();
       const genreReady = new Set<string>();
+      const covers = new Map<string, string>();
       for (let index = 0; index < targets.length; index += 1) {
         if (matchGen.current !== gen) return;
         const row = targets[index];
-        const found = await resolveTrackGenre(matchInput(row, shared));
+        const decision = await resolveDiscogsTrack(matchInput(row, shared));
         if (matchGen.current !== gen) return;
-        const genreLabel = found.genre && found.genre !== row.fields.genre ? found.genre : '';
-        if (genreLabel) {
-          setRows(rowsRef.current.map((item) => (item.id === row.id ? withGenre(item, genreLabel, !found.lookupFailed) : item)));
+        const failed = decision.lookupFailed || decision.genreLookupFailed === true;
+        const genreLabel = !failed && decision.genre && decision.genre !== row.fields.genre ? decision.genre : '';
+        const cover = !failed && decision.cover ? decision.cover : '';
+        if (cover) covers.set(row.id, cover);
+        if (genreLabel || cover) {
+          setRows(
+            rowsRef.current.map((item) => {
+              if (item.id !== row.id) return item;
+              const withLabel = genreLabel ? withGenre(item, genreLabel, true) : item;
+              return cover && !withLabel.coverUrl ? { ...withLabel, coverUrl: cover } : withLabel;
+            }),
+          );
         }
-        if (!found.lookupFailed) genreReady.add(row.id);
-        const decision = await resolveTrackName(matchInput(row, shared), { skipDiscogs: true });
+        if (!failed) genreReady.add(row.id);
         if (decision.lookupFailed) counts.lookupFailed = true;
         if (decision.lookupFailed || decision.albumLookupFailed) albumMissed.add(row.id);
         if (genreLabel || genreSettled(decision)) genreReady.add(row.id);
@@ -1584,8 +1588,10 @@ export default function LibraryPage() {
       const flagged = rowsRef.current.map((row) => {
         if (!targetIds.has(row.id)) return row;
         const albumDone = noteAlbumAttempt(row.id, albumMissed.has(row.id));
+        const cover = covers.get(row.id);
         return {
           ...row,
+          ...(cover && !row.coverUrl ? { coverUrl: cover } : {}),
           namesMatched: true,
           albumMatched: albumDone ? true : row.albumMatched === true,
           albumLookup: albumDone ? ALBUM_LOOKUP : (row.albumLookup ?? 0),
