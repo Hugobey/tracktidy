@@ -4,6 +4,8 @@ export function discogsImageUrl(value: unknown): string;
 
 export function discogsCatalog(payload: unknown, artist: string): { styles: string[]; album: string; cover: string };
 
+export function discogsQueries(artist: string, title: string): string[][];
+
 export function handleDiscogsGenre(
   artistRaw: unknown,
   titleRaw: unknown,

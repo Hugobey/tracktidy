@@ -58,6 +58,58 @@ function artistMatches(query, title) {
   return got === want || got.startsWith(`${want} `) || want.startsWith(`${got} `);
 }
 
+const VERSION = /\b(?:re?mix|mixes|edit|dub|vip|live|instrumental|acoustic|extended|rework|bootleg|cover|vocal\s+mix|original\s+mix)\b/i;
+const FEATURE = /\b(?:feat\.?|ft\.?|featuring)\b/i;
+
+/** Mix names and feature credits stay on the file. Discogs matches the song title without them. */
+function discogsSong(title) {
+  let text = String(title ?? '').trim();
+  let guard = 0;
+  while (guard < 4 && text) {
+    guard += 1;
+    const bracket = text.match(/^(.*)\s*[([【]\s*([^()[\]【】]+)\s*[)\]】]\s*$/);
+    if (bracket?.[1].trim() && (VERSION.test(bracket[2]) || FEATURE.test(bracket[2]))) {
+      text = bracket[1].trim();
+      continue;
+    }
+    const tail = text.match(/^(.*)\s+[-–—|]\s+(.+)$/);
+    if (tail?.[1].trim() && VERSION.test(tail[2])) {
+      text = tail[1].trim();
+      continue;
+    }
+    const feat = text.match(/^(.*?)\s+(?:feat\.?|ft\.?|featuring)\s+.+$/i);
+    if (feat?.[1].trim()) {
+      text = feat[1].trim();
+      continue;
+    }
+    break;
+  }
+  return text.replace(/\s+/g, ' ').trim();
+}
+
+function discogsArtist(artist) {
+  const cut = String(artist ?? '')
+    .split(/\s+(?:feat\.?|ft\.?|featuring)\s+/i)[0]
+    .trim();
+  return cut || String(artist ?? '').trim();
+}
+
+/** The exact tag first, then the song title, then the artist named before feat. */
+export function discogsQueries(artist, title) {
+  const song = discogsSong(title);
+  const name = discogsArtist(artist);
+  const queries = [[artist, title]];
+  if (song && song !== title) queries.push([artist, song]);
+  if (name && name !== artist) queries.push([name, song || title]);
+  const seen = new Set();
+  return queries.filter(([nextArtist, nextTitle]) => {
+    const key = `${nextArtist}\n${nextTitle}`;
+    if (!nextArtist || !nextTitle || seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
 function releaseName(title) {
   const raw = String(title ?? '');
   const at = raw.indexOf(' - ');
@@ -116,37 +168,41 @@ export async function handleDiscogsGenre(artistRaw, titleRaw, token, fetchImpl =
   if (typeof token !== 'string' || token.trim() === '') {
     return { status: 503, body: { styles: [], error: 'Discogs is not connected on this build yet.' } };
   }
-  const params = new URLSearchParams({
-    type: 'release',
-    artist,
-    track: title,
-    per_page: '25',
-  });
-  let response;
-  try {
-    response = await fetchImpl(`https://api.discogs.com/database/search?${params}`, {
-      headers: {
-        Accept: 'application/vnd.discogs.v2.discogs+json',
-        Authorization: `Discogs token=${token.trim()}`,
-        'User-Agent': USER_AGENT,
-      },
+  const headers = {
+    Accept: 'application/vnd.discogs.v2.discogs+json',
+    Authorization: `Discogs token=${token.trim()}`,
+    'User-Agent': USER_AGENT,
+  };
+  let last = { status: 200, body: { styles: [], album: '', cover: '' } };
+  for (const [name, song] of discogsQueries(artist, title)) {
+    const params = new URLSearchParams({
+      type: 'release',
+      artist: name,
+      track: song,
+      per_page: '25',
     });
-  } catch {
-    return { status: 502, body: { styles: [], error: 'Discogs could not be reached. Try again.' } };
+    let response;
+    try {
+      response = await fetchImpl(`https://api.discogs.com/database/search?${params}`, { headers });
+    } catch {
+      return { status: 502, body: { styles: [], error: 'Discogs could not be reached. Try again.' } };
+    }
+    if (response.status === 429) {
+      return { status: 429, body: { styles: [], error: 'Discogs is busy. Wait a moment and try again.' } };
+    }
+    if (!response.ok) {
+      return { status: 502, body: { styles: [], error: 'Discogs did not return a genre.' } };
+    }
+    try {
+      const payload = await response.json();
+      const catalog = discogsCatalog(payload, name);
+      last = { status: 200, body: catalog };
+      if (catalog.styles.length > 0) return last;
+    } catch {
+      return { status: 502, body: { styles: [], error: 'Discogs did not return a genre.' } };
+    }
   }
-  if (response.status === 429) {
-    return { status: 429, body: { styles: [], error: 'Discogs is busy. Wait a moment and try again.' } };
-  }
-  if (!response.ok) {
-    return { status: 502, body: { styles: [], error: 'Discogs did not return a genre.' } };
-  }
-  try {
-    const payload = await response.json();
-    const catalog = discogsCatalog(payload, artist);
-    return { status: 200, body: catalog };
-  } catch {
-    return { status: 502, body: { styles: [], error: 'Discogs did not return a genre.' } };
-  }
+  return last;
 }
 
 export default async function handler(req, res) {

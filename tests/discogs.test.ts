@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { handleDiscogsCover } from '../api/discogs-cover.js';
-import { discogsCatalog, discogsImageUrl, discogsStyleNames, handleDiscogsGenre } from '../api/discogs-genre.js';
+import {
+  discogsCatalog,
+  discogsImageUrl,
+  discogsQueries,
+  discogsStyleNames,
+  handleDiscogsGenre,
+} from '../api/discogs-genre.js';
 
 function jsonResponse(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
@@ -51,6 +57,48 @@ describe('Discogs genre lookup', () => {
     expect(url).toContain('artist=Kavinsky');
     expect(auth).toBe('Discogs token=token-test');
     expect(url).not.toContain('token-test');
+  });
+
+  it('searches the song title when the mix name has no release', async () => {
+    const urls: string[] = [];
+    const result = await handleDiscogsGenre('Kavinsky', 'Nightcall (Original Mix)', 'token-test', (input) => {
+      const url = String(input);
+      urls.push(url);
+      const track = new URL(url).searchParams.get('track');
+      if (track === 'Nightcall') {
+        return Promise.resolve(jsonResponse({ results: [{ style: ['House'], genre: ['Electronic'] }] }));
+      }
+      return Promise.resolve(jsonResponse({ results: [] }));
+    });
+    expect(urls).toHaveLength(2);
+    expect(result.body.styles).toEqual(['House', 'Electronic']);
+  });
+
+  it('searches the artist named before feat when the full credit misses', async () => {
+    const artists: string[] = [];
+    const result = await handleDiscogsGenre('Calvin Harris feat. Dua Lipa', 'One Kiss', 'token-test', (input) => {
+      const artist = new URL(String(input)).searchParams.get('artist') ?? '';
+      artists.push(artist);
+      if (artist === 'Calvin Harris') {
+        return Promise.resolve(jsonResponse({ results: [{ style: ['Dance-pop'], genre: ['Electronic'] }] }));
+      }
+      return Promise.resolve(jsonResponse({ results: [] }));
+    });
+    expect(artists).toEqual(['Calvin Harris feat. Dua Lipa', 'Calvin Harris']);
+    expect(result.body.styles).toEqual(['Dance-pop', 'Electronic']);
+  });
+
+  it('asks Discogs once when the exact title already has a style', async () => {
+    let calls = 0;
+    await handleDiscogsGenre('Kavinsky', 'Nightcall (Original Mix)', 'token-test', () => {
+      calls += 1;
+      return Promise.resolve(jsonResponse({ results: [{ style: ['House'] }] }));
+    });
+    expect(calls).toBe(1);
+    expect(discogsQueries('Kavinsky', 'Nightcall (Original Mix)')).toEqual([
+      ['Kavinsky', 'Nightcall (Original Mix)'],
+      ['Kavinsky', 'Nightcall'],
+    ]);
   });
 
   it('reports a busy Discogs response', async () => {
