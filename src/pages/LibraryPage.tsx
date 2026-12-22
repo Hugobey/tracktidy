@@ -1771,6 +1771,8 @@ export default function LibraryPage() {
         id: row.id,
         artist: row.fields.artist,
         title: row.fields.title,
+        remix: row.fields.remix,
+        sourceName: row.sourceName,
         failed: row.failed,
       })),
     ),

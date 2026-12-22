@@ -161,17 +161,54 @@ function normTrackName(value: string): string {
     .trim();
 }
 
-/** Tracks that share an artist and a title. Empty names and failed rows are left out. */
+const AUDIO_EXT = new Set(['mp3', 'wav', 'aiff', 'aif', 'flac', 'm4a', 'aac', 'ogg']);
+
+function fileWords(sourceName: string): string[] {
+  const words = normTrackName(sourceName)
+    .split(' ')
+    .filter((word) => word && !AUDIO_EXT.has(word));
+  // A leading "02" is a track number. A number later in the name is part of the song.
+  if (words.length > 1 && /^\d{1,3}$/.test(words[0])) words.shift();
+  return words;
+}
+
+/** Words in the filename that are not the artist or the title. That is the mix or the real song. */
+function versionWords(file: readonly string[], artist: string, title: string, remix: string): string {
+  if (remix) return remix;
+  const known = new Set(`${artist} ${title}`.split(' ').filter(Boolean));
+  return file.filter((word) => !known.has(word)).join(' ');
+}
+
+/**
+ * Same artist is not enough. The song title and the version have to match.
+ * A title that only repeats the artist is ignored, and the filename is used instead.
+ */
 export function duplicateTrackIds(
-  tracks: readonly { id: string; artist: string; title: string; failed?: boolean }[],
+  tracks: readonly {
+    id: string;
+    artist: string;
+    title: string;
+    remix?: string;
+    sourceName?: string;
+    failed?: boolean;
+  }[],
 ): string[] {
   const groups = new Map<string, string[]>();
   for (const track of tracks) {
     if (track.failed) continue;
     const artist = normTrackName(track.artist);
     const title = normTrackName(track.title);
-    if (!artist || !title) continue;
-    const key = `${artist}\n${title}`;
+    const remix = normTrackName(track.remix ?? '');
+    const file = fileWords(track.sourceName ?? '');
+    let key = '';
+    if (artist && title && title !== artist) {
+      key = `${artist}\n${title}\n${versionWords(file, artist, title, remix)}`;
+    } else if (file.length > 0) {
+      const name = file.join(' ');
+      if (!name || name === artist) continue;
+      key = `file\n${name}`;
+    }
+    if (!key) continue;
     const list = groups.get(key);
     if (list) list.push(track.id);
     else groups.set(key, [track.id]);

@@ -136,6 +136,23 @@ describe('crate artwork and duplicates', () => {
       { id: 'e', artist: 'Bicep', title: 'Glue', failed: true },
     ]);
     expect(ids).toEqual(['a', 'b']);
+    expect(
+      duplicateTrackIds([
+        { id: 'r1', artist: 'Romanthony', title: 'Bring U Up' },
+        { id: 'r2', artist: 'Romanthony', title: 'Floorpiece' },
+        { id: 'r3', artist: 'Romanthony', title: 'Hold On', remix: 'Original Mix' },
+        { id: 'r4', artist: 'Romanthony', title: 'Hold On', remix: 'Dub' },
+        { id: 'r5', artist: 'Romanthony', title: 'Romanthony', sourceName: 'Romanthony - Bring U Up.mp3' },
+        { id: 'r6', artist: 'Romanthony', title: 'Romanthony', sourceName: 'Romanthony - Floorpiece.mp3' },
+        { id: 'r7', artist: 'Romanthony', title: 'Hold On', sourceName: 'Romanthony - Hold On.mp3' },
+        { id: 'r8', artist: 'Romanthony', title: 'Hold On', sourceName: '02 Romanthony - Hold On.mp3' },
+        { id: 'r9', artist: 'Romanthony', title: 'The Collection', sourceName: 'Romanthony - Bring U Up.mp3' },
+        { id: 'r10', artist: 'Romanthony', title: 'The Collection', sourceName: 'Romanthony - Floorpiece.mp3' },
+        { id: 'r11', artist: 'Romanthony', title: 'Hold On', sourceName: 'Romanthony - Hold On (Dub Mix).mp3' },
+        { id: 'r12', artist: '', title: 'Hold On' },
+        { id: 'r13', artist: '', title: 'Hold On' },
+      ]),
+    ).toEqual(['r7', 'r8']);
     expect(duplicateStep(0, 0, 0)).toEqual({ done: 0, total: 0, state: 'idle', detail: 'Not started' });
     expect(duplicateStep(0, 2, 4)).toEqual({ done: 2, total: 4, state: 'active', detail: null });
     expect(duplicateStep(2, 4, 4)).toEqual({ done: 4, total: 4, state: 'warn', detail: '2 tracks' });
