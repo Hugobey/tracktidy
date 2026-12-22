@@ -1,7 +1,9 @@
 import { useEffect, useId, useState } from 'react';
 import { armCheckoutReturn, PRO_COPY } from '../lib/pro.ts';
-import { stripeHostedUrl, withClientReference } from '../lib/stripe.ts';
+import { withClientReference } from '../lib/stripe.ts';
 import { usePro } from './pro-context.ts';
+
+const PAYMENT_LINK = 'https://buy.stripe.com/3cIeVe5qMcvU0xG0yJ1RC02';
 
 function validEmail(value: string): boolean {
   return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value.trim());
@@ -33,11 +35,9 @@ function CheckIcon() {
 export function UpgradeModal() {
   const pro = usePro();
   const titleId = useId();
-  const [email, setEmail] = useState(pro.email);
   const [restoreEmail, setRestoreEmail] = useState(pro.email);
   const [note, setNote] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [payBusy, setPayBusy] = useState(false);
 
   const closeUpgrade = pro.closeUpgrade;
   const savedEmail = pro.email;
@@ -45,11 +45,9 @@ export function UpgradeModal() {
 
   if (pro.modalOpen && !seenOpen) {
     setSeenOpen(true);
-    setEmail(savedEmail);
     setRestoreEmail(savedEmail);
     setNote(null);
     setBusy(false);
-    setPayBusy(false);
   } else if (!pro.modalOpen && seenOpen) {
     setSeenOpen(false);
   }
@@ -67,38 +65,8 @@ export function UpgradeModal() {
 
   if (!pro.modalOpen) return null;
 
-  async function pay() {
-    if (payBusy) return;
-    const paymentLink = import.meta.env.PROD
-      ? 'https://buy.stripe.com/3cIeVe5qMcvU0xG0yJ1RC02'
-      : 'https://buy.stripe.com/test_eVqeVe5qMgMa5S0a9j1RC00';
-    const reference = armCheckoutReturn();
-    const linked = withClientReference(paymentLink, reference);
-    if (!import.meta.env.DEV) {
-      window.location.assign(linked);
-      return;
-    }
-    setPayBusy(true);
-    setNote(null);
-    let destination = linked;
-    try {
-      const response = await fetch('/api/dev-checkout', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          origin: window.location.origin,
-          email: validEmail(email) ? email.trim() : '',
-          paymentLink,
-          reference,
-        }),
-      });
-      const data: unknown = await response.json().catch(() => null);
-      const url = stripeHostedUrl(data && typeof data === 'object' ? (data as { url?: unknown }).url : null);
-      if (url) destination = url;
-    } catch {
-      /* The test payment link still opens. */
-    }
-    window.location.assign(destination);
+  function pay() {
+    window.location.assign(withClientReference(PAYMENT_LINK, armCheckoutReturn()));
   }
 
   return (
@@ -126,8 +94,8 @@ export function UpgradeModal() {
           ))}
         </ul>
 
-        <button className="btn pro-signup" type="button" disabled={payBusy} onClick={() => void pay()}>
-          {payBusy ? 'Opening checkout...' : PRO_COPY.signup}
+        <button className="btn pro-signup" type="button" onClick={pay}>
+          {PRO_COPY.signup}
         </button>
 
         <form
