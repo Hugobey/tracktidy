@@ -40,7 +40,7 @@ export const PRO_COPY = {
   perkUploads: 'Unlimited track uploads',
   perkZip: 'Unlimited ZIP exports',
   perkDetect: 'AI cleanup, BPM & key detection',
-  perkSort: 'Split by genre, sort by folders, build playlists',
+  perkSort: 'Split by genre',
   perkDj: 'Works with any DJ software: Rekordbox, Serato, Virtual DJ & more',
   emailPlaceholder: 'dj@example.com',
   checkout: 'Continue to Checkout',
