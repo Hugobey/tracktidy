@@ -22,7 +22,7 @@ export default function SuccessPage() {
     return isCheckoutSessionId(value) ? value : null;
   })();
   const [email, setEmail] = useState(pro.email);
-  const [note, setNote] = useState('Restore Track Tidy Pro Lifetime with the email from your Stripe receipt.');
+  const [note, setNote] = useState('Restore Track Tidy Pro with the email from your Stripe receipt.');
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
@@ -34,7 +34,7 @@ export default function SuccessPage() {
     <div className="page">
       <SiteHead
         title="TrackTidy Pro"
-        description="Restore Track Tidy Pro Lifetime on this browser with your Stripe email."
+        description="Restore Track Tidy Pro on this browser with your Stripe email."
         path="/success"
         index={false}
       />
@@ -75,7 +75,7 @@ export default function SuccessPage() {
                 setBusy(true);
                 void pro.restore(next).then((error) => {
                   setBusy(false);
-                  setNote(error ?? 'Track Tidy Pro Lifetime is active on this browser.');
+                  setNote(error ?? 'Track Tidy Pro is active on this browser.');
                 });
               }}
             >

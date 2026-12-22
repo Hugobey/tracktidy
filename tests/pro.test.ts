@@ -68,17 +68,16 @@ describe('pro copy', () => {
     expect(PRO_COPY.modalTitle).toBe('Upgrade to Track Tidy Pro');
     expect(PRO_COPY.modalBody).toBe('One payment unlocks Track Tidy Pro on this browser.');
     expect(PRO_COPY.price).toBe('$7.99');
-    expect(PRO_COPY.priceTerm).toBe('/ month');
+    expect(PRO_COPY.priceTerm).toBe('for a month');
     expect(PRO_COPY.signup).toBe('Get monthly access');
     expect(PRO_COPY.active).toBe('Track Tidy Pro');
     expect(PRO_COPY.freePreview).toBe('Free Preview');
-    expect(PRO_COPY.checkoutToast).toBe('Payment confirmed. Track Tidy Pro Lifetime is unlocked.');
+    expect(PRO_COPY.checkoutToast).toBe('Payment confirmed. Track Tidy Pro is unlocked.');
     expect(PRO_COPY.perkUploads).toBe('Unlimited track uploads');
     expect(PRO_COPY.perkZip).toBe('Unlimited ZIP exports');
     expect(PRO_COPY.perkDetect).toBe('AI cleanup, BPM & key detection');
     expect(PRO_COPY.perkSort).toBe('Split by genre, sort by folders, build playlists');
     expect(PRO_COPY.perkDj).toBe('Works with any DJ software: Rekordbox, Serato, Virtual DJ & more');
-    expect(PRO_COPY.perkCancel).toBe('Cancel anytime');
     expect(PRO_COPY.emailPlaceholder).toBe('dj@example.com');
     expect(PRO_COPY.checkout).toBe('Continue to Checkout');
     expect(PRO_COPY.restoreLabel).toBe('Already upgraded? Restore with your email');
@@ -587,7 +586,7 @@ describe('success page indexing', () => {
     const shell = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
     const page = applyRouteMeta(
       shell,
-      { path: '/success', title: 'TrackTidy Pro', description: 'Restore Track Tidy Pro Lifetime on this browser with your Stripe email.', index: false },
+      { path: '/success', title: 'TrackTidy Pro', description: 'Restore Track Tidy Pro on this browser with your Stripe email.', index: false },
       'https://www.track-tidy.com',
     );
     expect(page).toContain('name="robots" content="noindex,nofollow"');

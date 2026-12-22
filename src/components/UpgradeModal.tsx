@@ -13,7 +13,6 @@ const PERKS = [
   PRO_COPY.perkDetect,
   PRO_COPY.perkSort,
   PRO_COPY.perkDj,
-  PRO_COPY.perkCancel,
 ] as const;
 
 function CheckIcon() {
@@ -71,7 +70,7 @@ export function UpgradeModal() {
   async function pay() {
     if (payBusy) return;
     const paymentLink = import.meta.env.PROD
-      ? 'https://buy.stripe.com/28EcN6f1m53s94cchr1RC01'
+      ? 'https://buy.stripe.com/3cIeVe5qMcvU0xG0yJ1RC02'
       : 'https://buy.stripe.com/test_eVqeVe5qMgMa5S0a9j1RC00';
     const reference = armCheckoutReturn();
     const linked = withClientReference(paymentLink, reference);
@@ -113,7 +112,7 @@ export function UpgradeModal() {
       >
         <p className="pro-kicker" id={titleId}>Track Tidy Pro</p>
 
-        <div className="pro-price" aria-label={`${PRO_COPY.price} per month`}>
+        <div className="pro-price" aria-label={`${PRO_COPY.price} ${PRO_COPY.priceTerm}`}>
           <span className="pro-price-amount">{PRO_COPY.price}</span>
           <span className="pro-price-term">{PRO_COPY.priceTerm}</span>
         </div>
