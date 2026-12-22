@@ -250,41 +250,18 @@ export type CheckoutClaim = {
   href: string;
 };
 
-/** Enables Pro for a checkout return on /pro, strips that query, and arms the toast once. */
+/**
+ * A return address is not proof of payment. Pro is set only after Stripe confirms the session.
+ * The arguments stay so older callers can pass the same stores.
+ */
 export function claimCheckoutReturn(
   href = typeof window === 'undefined' ? '' : window.location.href,
   local: Store | null = browserStore('local'),
   session: Store | null = browserStore('session'),
 ): CheckoutClaim {
-  const skip = { unlocked: false, toast: armedCheckoutToast !== null, href };
-  if (!href) return skip;
-  let url: URL;
-  try {
-    url = new URL(href);
-  } catch {
-    return skip;
-  }
-  if (url.pathname !== '/pro') return { ...skip, href };
-  const upgrade = url.searchParams.get('upgrade');
-  const sessionId = url.searchParams.get('session_id')?.trim() ?? '';
-  if (upgrade !== 'success' || !isCheckoutSessionId(sessionId)) return { ...skip, href };
-  setProEnabled(true, local);
-  const seen = session?.getItem(CHECKOUT_TOAST_KEY) ?? '';
-  if (seen !== sessionId) {
-    armedCheckoutToast = sessionId;
-    try {
-      session?.setItem(CHECKOUT_TOAST_KEY, sessionId);
-    } catch {
-      /* The toast can still show for this return. */
-    }
-  }
-  url.searchParams.delete('upgrade');
-  url.searchParams.delete('session_id');
-  const next = `${url.pathname}${url.search}${url.hash}`;
-  if (typeof window !== 'undefined' && href === window.location.href) {
-    window.history.replaceState(window.history.state, '', next);
-  }
-  return { unlocked: true, toast: armedCheckoutToast === sessionId, href: next };
+  void local;
+  void session;
+  return { unlocked: false, toast: armedCheckoutToast !== null, href };
 }
 
 export type CheckoutNavigation = 'navigate' | 'reload' | 'back_forward' | 'prerender' | 'unknown';
@@ -405,12 +382,14 @@ export function claimPendingCheckoutReturn(
   return true;
 }
 
-/** Applies `pro_success` once, then removes it from the address bar. A leftover `demo` query is ignored and removed. */
+/** Removes a leftover success or demo query. Neither one turns Pro on. */
 export function applyProQuery(
   href = typeof window === 'undefined' ? '' : window.location.href,
   local: Store | null = browserStore('local'),
   session: Store | null = browserStore('session'),
 ): void {
+  void local;
+  void session;
   if (!href) return;
   let url: URL;
   try {
@@ -421,22 +400,8 @@ export function applyProQuery(
   const success = url.searchParams.get('pro_success');
   const hadDemo = url.searchParams.has('demo');
   if (success !== 'true' && !hadDemo) return;
-  if (success === 'true') {
-    setProEnabled(true, local);
-    try {
-      session?.setItem(CRATE_OPEN_KEY, '1');
-      session?.setItem(BANNER_KEY, '1');
-      session?.setItem(LIBRARY_ENTRY_KEY, '1');
-    } catch {
-      /* The unlock still applies when storage accepts the flag. */
-    }
-    notifyProChange();
-  }
   url.searchParams.delete('demo');
   url.searchParams.delete('pro_success');
-  if (success === 'true' && typeof window !== 'undefined' && href === window.location.href) {
-    url.pathname = '/pro';
-  }
   if (typeof window !== 'undefined' && href === window.location.href) {
     window.history.replaceState(window.history.state, '', `${url.pathname}${url.search}${url.hash}`);
   }

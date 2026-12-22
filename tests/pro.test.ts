@@ -76,7 +76,7 @@ describe('pro copy', () => {
     expect(PRO_COPY.perkUploads).toBe('Unlimited track uploads');
     expect(PRO_COPY.perkZip).toBe('Unlimited ZIP exports');
     expect(PRO_COPY.perkDetect).toBe('AI cleanup, BPM & key detection');
-    expect(PRO_COPY.perkSort).toBe('Split by genre, sort by folders, build playlists');
+    expect(PRO_COPY.perkSort).toBe('Split by genre');
     expect(PRO_COPY.perkDj).toBe('Works with any DJ software: Rekordbox, Serato, Virtual DJ & more');
     expect(PRO_COPY.emailPlaceholder).toBe('dj@example.com');
     expect(PRO_COPY.checkout).toBe('Continue to Checkout');
@@ -392,9 +392,9 @@ describe('pro storage', () => {
     expect(local.getItem('tt_user_pro')).toBeNull();
     expect(session.getItem('tt_library_entry')).toBeNull();
     applyProQuery('https://www.track-tidy.com/app?pro_success=true', local, session);
-    expect(readProSnapshot(local, session).pro).toBe(true);
-    expect(readProSnapshot(local, session).banner).toBe(true);
-    expect(session.getItem('tt_crate_open')).toBe('1');
+    expect(readProSnapshot(local, session).pro).toBe(false);
+    expect(readProSnapshot(local, session).banner).toBe(false);
+    expect(session.getItem('tt_crate_open')).toBeNull();
   });
 
   it('unlocks Pro on the local dev server and lets that preview switch to free', () => {
@@ -443,7 +443,7 @@ describe('pro storage', () => {
     expect(session.getItem(CHECKOUT_PENDING_KEY)).toBeTruthy();
   });
 
-  it('unlocks a checkout return once and keeps the toast armed for a strict remount', () => {
+  it('does not unlock Pro from a checkout address alone', () => {
     dismissCheckoutToast();
     const local = memory();
     const session = memory();
@@ -456,23 +456,9 @@ describe('pro storage', () => {
       local,
       session,
     );
-    expect(first.unlocked).toBe(true);
-    expect(first.toast).toBe(true);
-    expect(first.href).toBe('/pro');
-    expect(local.getItem('tt_user_pro')).toBe('true');
-    expect(session.getItem('tt_checkout_toast')).toBe(sessionId);
-    const remount = claimCheckoutReturn('https://www.track-tidy.com/pro', local, session);
-    expect(remount.unlocked).toBe(false);
-    expect(remount.toast).toBe(true);
-    dismissCheckoutToast();
-    const again = claimCheckoutReturn(
-      `https://www.track-tidy.com/pro?upgrade=success&session_id=${sessionId}&keep=1`,
-      local,
-      session,
-    );
-    expect(again.toast).toBe(false);
-    expect(again.href).toBe('/pro?keep=1');
-    expect(readProSnapshot(local, session).pro).toBe(true);
+    expect(first.unlocked).toBe(false);
+    expect(local.getItem('tt_user_pro')).toBeNull();
+    expect(readProSnapshot(local, session).pro).toBe(false);
   });
 });
 
@@ -578,6 +564,14 @@ describe('stripe restore', () => {
       status: 503,
       body: { pro: false },
     });
+    expect(
+      await handleConfirmCheckout({
+        sessionId: 'cs_test_unpaid999',
+        reference: '',
+        secret: 'sk_test_example',
+        fetchImpl: confirmFetch,
+      }),
+    ).toMatchObject({ status: 200, body: { pro: false } });
   });
 });
 

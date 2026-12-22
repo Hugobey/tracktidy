@@ -18,7 +18,7 @@ Copy `.env.example` to `.env` locally or set the variables in the host’s build
 - `VITE_GA_MEASUREMENT_ID` — optional override for the GA4 measurement ID. Empty uses `G-1DQDF61KJW`, the stream in the published container.
 - `VITE_POSTHOG_KEY` — PostHog project key, starting with `phc_`. Empty leaves PostHog off. Set it in the host’s build settings and rebuild. Do not commit a real key.
 - `VITE_POSTHOG_HOST` — optional. Empty uses `https://eu.i.posthog.com`.
-- `NEXT_PUBLIC_STRIPE_PAYMENT_LINK`: hosted Stripe Payment Link, https only. Empty leaves checkout disconnected. The app adds the typed email as `prefilled_email`. Set it in the host build settings and rebuild. Point the link's confirmation page at `https://www.track-tidy.com/?pro_success=true`.
+- `NEXT_PUBLIC_STRIPE_PAYMENT_LINK`: hosted Stripe Payment Link, https only. Empty leaves checkout disconnected. The app adds the typed email as `prefilled_email`. Set it in the host build settings and rebuild. Point the link's confirmation page at `https://www.track-tidy.com/pro?session_id={CHECKOUT_SESSION_ID}`. Keep the braces. Pro turns on only after Stripe confirms that session. A `pro_success` query does not unlock.
 - `STRIPE_SECRET_KEY`: server only. Used by `/api/check-pro` to look up a paid Checkout Session or Charge. Never expose it as a `VITE_` variable. Do not commit a real key.
 - `DISCOGS_TOKEN`: server only. Used by `/api/discogs-genre` to read a release style. A personal access token from the Discogs developer settings. Never expose it as a `VITE_` variable. Do not commit a real token. Empty leaves the genre column on the file tag.
 
