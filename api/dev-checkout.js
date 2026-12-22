@@ -1,3 +1,5 @@
+import { usableStripeKey } from './stripe-paid.js';
+
 const LINKS = 'https://api.stripe.com/v1/payment_links';
 const SESSIONS = 'https://api.stripe.com/v1/checkout/sessions';
 
@@ -68,19 +70,20 @@ async function stripeRequest(secret, url, body, fetchImpl) {
  * The session returns to this machine's crate. It does not change the Payment Link.
  */
 export async function createLocalCheckout({ secret, origin, email, paymentLinkUrl, reference, fetchImpl = fetch }) {
-  if (typeof secret !== 'string' || !secret.startsWith('sk_')) {
+  const key = usableStripeKey(secret);
+  if (!key) {
     return { status: 503, body: { error: 'Checkout is not connected on this build yet.' } };
   }
   const success = proSuccessUrl(origin);
   const base = localCheckoutOrigin(origin);
   if (!success || !base) return { status: 400, body: { error: 'Local checkout only returns to localhost.' } };
   try {
-    const links = await stripeRequest(secret, `${LINKS}?active=true&limit=20`, null, fetchImpl);
+    const links = await stripeRequest(key, `${LINKS}?active=true&limit=20`, null, fetchImpl);
     const hint = paymentLinkHint(paymentLinkUrl);
     const list = Array.isArray(links?.data) ? links.data : [];
     const match = list.find((link) => hint && link?.url === hint) ?? list[0];
     if (!match?.id) return { status: 503, body: { error: 'No Stripe payment link is available.' } };
-    const items = await stripeRequest(secret, `${LINKS}/${match.id}/line_items?limit=5`, null, fetchImpl);
+    const items = await stripeRequest(key, `${LINKS}/${match.id}/line_items?limit=5`, null, fetchImpl);
     const price = items?.data?.[0]?.price?.id;
     if (typeof price !== 'string' || !price) return { status: 503, body: { error: 'The Stripe payment link has no price.' } };
     const fields = [
@@ -95,7 +98,7 @@ export async function createLocalCheckout({ secret, origin, email, paymentLinkUr
     if (trimmed) fields.push(['customer_email', trimmed]);
     const ref = typeof reference === 'string' ? reference.trim() : '';
     if (/^tt_[a-z0-9]{16,64}$/.test(ref)) fields.push(['client_reference_id', ref]);
-    const session = await stripeRequest(secret, SESSIONS, stripeFormBody(fields), fetchImpl);
+    const session = await stripeRequest(key, SESSIONS, stripeFormBody(fields), fetchImpl);
     if (typeof session?.url !== 'string' || !session.url.startsWith('https://')) {
       return { status: 502, body: { error: 'Stripe did not return a checkout link.' } };
     }

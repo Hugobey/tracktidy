@@ -1,4 +1,4 @@
-import { emailHasPaid } from './stripe-paid.js';
+import { emailHasPaid, stripeKeyIsPublishable, usableStripeKey } from './stripe-paid.js';
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -7,11 +7,15 @@ export async function handleCheckPro(emailRaw, secret, fetchImpl = fetch) {
   if (!EMAIL.test(email) || email.includes("'") || email.includes('\\')) {
     return { status: 400, body: { pro: false, error: 'Enter a valid email address.' } };
   }
-  if (typeof secret !== 'string' || !secret.startsWith('sk_')) {
-    return { status: 503, body: { pro: false, error: 'Pro restore is not connected on this build yet.' } };
+  const key = usableStripeKey(secret);
+  if (!key) {
+    const error = stripeKeyIsPublishable(secret)
+      ? 'The publishable key cannot confirm a payment. Use the secret key.'
+      : 'Pro restore is not connected on this build yet.';
+    return { status: 503, body: { pro: false, error } };
   }
   try {
-    const pro = await emailHasPaid(email, secret, fetchImpl);
+    const pro = await emailHasPaid(email, key, fetchImpl);
     return { status: 200, body: { pro } };
   } catch {
     return { status: 502, body: { pro: false, error: 'Stripe could not be reached. Try again.' } };

@@ -1,3 +1,15 @@
+/** Secret or restricted key. A publishable key, or a key wrapped in spaces or quotes, does not pass. */
+export function usableStripeKey(value) {
+  if (typeof value !== 'string') return '';
+  const key = value.trim().replace(/^['"]|['"]$/g, '');
+  if (key.startsWith('sk_') || key.startsWith('rk_')) return key;
+  return '';
+}
+
+export function stripeKeyIsPublishable(value) {
+  return typeof value === 'string' && value.trim().replace(/^['"]|['"]$/g, '').startsWith('pk_');
+}
+
 const CUSTOMERS = 'https://api.stripe.com/v1/customers';
 const SESSIONS = 'https://api.stripe.com/v1/checkout/sessions';
 const CHARGES = 'https://api.stripe.com/v1/charges';

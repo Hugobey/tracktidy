@@ -565,6 +565,20 @@ describe('stripe restore', () => {
       body: { pro: false },
     });
     expect(
+      await handleConfirmCheckout({ sessionId: 'cs_test_promo1234', reference: '', secret: 'pk_live_example' }),
+    ).toMatchObject({
+      status: 503,
+      body: { pro: false, error: 'The publishable key cannot confirm a payment. Use the secret key.' },
+    });
+    expect(
+      await handleConfirmCheckout({
+        sessionId: 'cs_test_promo1234',
+        reference: '',
+        secret: '  rk_test_example  ',
+        fetchImpl: confirmFetch,
+      }),
+    ).toMatchObject({ status: 200, body: { pro: true, email: 'dj@example.com' } });
+    expect(
       await handleConfirmCheckout({
         sessionId: 'cs_test_unpaid999',
         reference: '',

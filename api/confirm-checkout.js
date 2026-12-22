@@ -1,4 +1,4 @@
-import { sessionGrantsPro } from './stripe-paid.js';
+import { sessionGrantsPro, stripeKeyIsPublishable, usableStripeKey } from './stripe-paid.js';
 
 const SESSIONS = 'https://api.stripe.com/v1/checkout/sessions';
 const SESSION_ID = /^cs_[A-Za-z0-9_]{8,}$/;
@@ -39,15 +39,19 @@ export async function handleConfirmCheckout({ sessionId, reference, secret, fetc
   if (!id && !ref) return { status: 400, body: { pro: false, error: 'Missing checkout session.' } };
   if (id && !SESSION_ID.test(id)) return { status: 400, body: { pro: false, error: 'Missing checkout session.' } };
   if (ref && !REFERENCE.test(ref)) return { status: 400, body: { pro: false, error: 'Missing checkout session.' } };
-  if (typeof secret !== 'string' || !secret.startsWith('sk_')) {
-    return { status: 503, body: { pro: false, error: 'Checkout is not connected on this build yet.' } };
+  const key = usableStripeKey(secret);
+  if (!key) {
+    const error = stripeKeyIsPublishable(secret)
+      ? 'The publishable key cannot confirm a payment. Use the secret key.'
+      : 'Checkout is not connected on this build yet.';
+    return { status: 503, body: { pro: false, error } };
   }
   try {
     if (id) {
-      const session = await stripeGet(`${SESSIONS}/${encodeURIComponent(id)}`, secret, fetchImpl);
+      const session = await stripeGet(`${SESSIONS}/${encodeURIComponent(id)}`, key, fetchImpl);
       return { status: 200, body: paidBody(session) };
     }
-    const listed = await stripeGet(`${SESSIONS}?limit=30`, secret, fetchImpl);
+    const listed = await stripeGet(`${SESSIONS}?limit=30`, key, fetchImpl);
     const rows = listed && Array.isArray(listed.data) ? listed.data : [];
     const match = rows.find((session) => session?.client_reference_id === ref && sessionGrantsPro(session));
     return { status: 200, body: match ? paidBody(match) : { pro: false, email: '' } };
