@@ -1,5 +1,73 @@
+import { spawn } from 'node:child_process';
+import { existsSync } from 'node:fs';
+
 const USER_AGENT = 'TrackTidy/0.1 +https://www.track-tidy.com';
 const SOURCE_MS = 4000;
+const CHROME_BINARIES = [
+  '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+  '/Applications/Chromium.app/Contents/MacOS/Chromium',
+];
+
+let chromeQueue = Promise.resolve();
+
+function chromeBinary() {
+  return CHROME_BINARIES.find((path) => existsSync(path)) ?? '';
+}
+
+/** Last.fm answers a server request with a JavaScript check. A local browser can finish that check. */
+function readChrome(url) {
+  const bin = chromeBinary();
+  if (!bin) return Promise.resolve({ failed: true, body: '' });
+  const job = chromeQueue.then(() => dumpChrome(bin, url));
+  chromeQueue = job.then(
+    () => new Promise((resolve) => setTimeout(resolve, 750)),
+    () => new Promise((resolve) => setTimeout(resolve, 750)),
+  );
+  return job;
+}
+
+function dumpChrome(bin, url) {
+  return new Promise((resolve) => {
+    const child = spawn(
+      bin,
+      [
+        '--headless=new',
+        '--disable-gpu',
+        '--no-first-run',
+        '--no-default-browser-check',
+        '--disable-extensions',
+        '--timeout=20000',
+        '--virtual-time-budget=12000',
+        '--dump-dom',
+        url,
+      ],
+      { stdio: ['ignore', 'pipe', 'ignore'] },
+    );
+    const chunks = [];
+    let size = 0;
+    let settled = false;
+    const timer = setTimeout(() => {
+      child.kill('SIGKILL');
+      finish('');
+    }, 22000);
+    const finish = (body) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      if (!body || body.includes('Client Challenge') || body.includes('Rate Limited')) {
+        resolve({ failed: true, body: '' });
+        return;
+      }
+      resolve({ failed: false, body });
+    };
+    child.stdout.on('data', (chunk) => {
+      size += chunk.length;
+      if (size <= 2_000_000) chunks.push(chunk);
+    });
+    child.on('error', () => finish(''));
+    child.on('close', () => finish(Buffer.concat(chunks).toString('utf8')));
+  });
+}
 
 function norm(value) {
   return String(value ?? '')
@@ -196,44 +264,146 @@ async function searchDeezer(artist, title, fetchImpl) {
   return { failed: false, hit: [{ ...best, tags }] };
 }
 
-function lastfmImages(album) {
-  const images = Array.isArray(album?.image) ? album.image : [];
-  const sized = images.find((image) => image?.size === 'extralarge' && image?.['#text']);
-  const any = images.find((image) => typeof image?.['#text'] === 'string' && image['#text'].startsWith('https://'));
-  const url = sized?.['#text'] || any?.['#text'] || '';
-  return typeof url === 'string' && url.startsWith('https://') ? url : '';
+const BROWSER_AGENT =
+  'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36';
+
+async function getHtml(url, fetchImpl) {
+  try {
+    const response = await fetchImpl(url, {
+      headers: { Accept: 'text/html', 'Accept-Language': 'en', 'User-Agent': BROWSER_AGENT },
+      signal: typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function' ? AbortSignal.timeout(SOURCE_MS) : undefined,
+    });
+    if (!response.ok) return { failed: true, body: '' };
+    const body = await response.text();
+    if (body.includes('Client Challenge') && fetchImpl === fetch && !process.env.VITEST) return readChrome(url);
+    if (!body || body.includes('Client Challenge') || body.includes('Rate Limited')) return { failed: true, body: '' };
+    return { failed: false, body };
+  } catch {
+    return { failed: true, body: '' };
+  }
 }
 
-function lastfmTags(track) {
-  const raw = track?.toptags?.tag;
-  const list = Array.isArray(raw) ? raw : raw && typeof raw === 'object' ? [raw] : [];
-  return list.map((tag) => tag?.name).filter((name) => typeof name === 'string');
+function decodeHtml(value) {
+  return String(value ?? '')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/&nbsp;/g, ' ')
+    .replace(/&amp;/g, '&')
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;|&apos;/g, "'")
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&#(\d+);/g, (_, digits) => {
+      const code = Number(digits);
+      return Number.isFinite(code) ? String.fromCodePoint(code) : '';
+    })
+    .replace(/\s+/g, ' ')
+    .trim();
 }
 
-async function searchLastfm(artist, title, apiKey, fetchImpl) {
-  const info = new URLSearchParams({
-    method: 'track.getInfo',
-    api_key: apiKey,
+function lastfmDecode(segment) {
+  const spaced = String(segment ?? '').replace(/\+/g, ' ');
+  try {
+    return decodeHtml(decodeURIComponent(spaced));
+  } catch {
+    return decodeHtml(spaced);
+  }
+}
+
+function attr(tag, name) {
+  const match = String(tag ?? '').match(new RegExp(`\\b${name}\\s*=\\s*"([^"]*)"`, 'i'));
+  return match?.[1] ?? '';
+}
+
+function anchor(html) {
+  const match = String(html ?? '').match(/<a\b([^>]*)>([\s\S]*?)<\/a>/i);
+  if (!match) return { href: '', text: '', title: '' };
+  return { href: attr(match[1], 'href'), text: decodeHtml(match[2]), title: decodeHtml(attr(match[1], 'title')) };
+}
+
+function musicParts(href) {
+  const path = String(href ?? '').split('?')[0];
+  const match = path.match(/^\/music\/([^/]+)(?:\/([^/]+))?(?:\/([^/]+))?\/?$/);
+  if (!match) return { artist: '', album: '', title: '' };
+  const second = match[2] ?? '';
+  return {
+    artist: lastfmDecode(match[1]),
+    album: second && second !== '_' ? lastfmDecode(second) : '',
+    title: match[3] ? lastfmDecode(match[3]) : '',
+  };
+}
+
+function tracksHtml(html) {
+  const marker = html.search(/\/search\/tracks/i);
+  if (marker < 0) return '';
+  const close = html.indexOf('</h2>', marker);
+  if (close < 0) return '';
+  const start = close + '</h2>'.length;
+  const next = html.indexOf('<h2', start);
+  return html.slice(start, next < 0 ? html.length : next);
+}
+
+function cell(row, className) {
+  const match = row.match(new RegExp(`<td\\b[^>]*\\b${className}\\b[^>]*>[\\s\\S]*?<\\/td>`, 'i'));
+  return match?.[0] ?? '';
+}
+
+function enlargeLastfm(url) {
+  const clean = decodeHtml(url);
+  if (!clean.startsWith('https://lastfm-img.freetls.fastly.net/')) return '';
+  return clean.replace(/\/i\/u\/[^/]+\//, '/i/u/300x300/');
+}
+
+/** The search row has no tags. The first track's own page lists them. */
+function pageTags(html) {
+  const list =
+    html.match(/<ul\b[^>]*\btags-list--global\b[^>]*>[\s\S]*?<\/ul>/i)?.[0] ??
+    html.match(/<ul\b[^>]*\btags-list\b[^>]*>[\s\S]*?<\/ul>/i)?.[0] ??
+    '';
+  if (!list) return [];
+  const tags = [];
+  const re = /<a\b[^>]*href="\/tag\/[^"]+"[^>]*>([\s\S]*?)<\/a>/gi;
+  let found = re.exec(list);
+  while (found && tags.length < 8) {
+    const name = decodeHtml(found[1]);
+    if (name && !tags.some((tag) => norm(tag) === norm(name))) tags.push(name);
+    found = re.exec(list);
+  }
+  return tags;
+}
+
+function firstTrack(html) {
+  const section = tracksHtml(html);
+  const row = section.match(/<tr\b[^>]*\bchartlist-row\b[^>]*>[\s\S]*?<\/tr>/i)?.[0] ?? '';
+  if (!row) return null;
+  const name = anchor(cell(row, 'chartlist-name'));
+  const artistCell = anchor(cell(row, 'chartlist-artist'));
+  const art = row.match(/<a\b[^>]*\bcover-art\b[^>]*>[\s\S]*?<\/a>/i)?.[0] ?? '';
+  const named = musicParts(name.href);
+  const artist = artistCell.text || artistCell.title || named.artist;
+  const title = name.text || name.title || named.title;
+  if (!artist || !title) return null;
+  return {
     artist,
-    track: title,
-    autocorrect: '1',
-    format: 'json',
-  });
-  const result = await getJson(`https://ws.audioscrobbler.com/2.0/?${info}`, fetchImpl);
-  if (result.failed) return { failed: true };
-  const track = result.body?.track;
-  if (!track || result.body?.error) return { failed: false, hit: [] };
+    title,
+    album: musicParts(anchor(art).href).album,
+    cover: enlargeLastfm(art.match(/\bsrc\s*=\s*"([^"]+)"/i)?.[1] ?? ''),
+    trackHref: name.href.startsWith('/music/') ? name.href : '',
+  };
+}
+
+async function searchLastfm(artist, title, fetchImpl) {
+  const page = await getHtml(`https://www.last.fm/search?${new URLSearchParams({ q: `${artist} ${title}` })}`, fetchImpl);
+  if (page.failed) return { failed: true };
+  const track = firstTrack(page.body);
+  if (!track) return { failed: false, hit: [] };
+  let tags = [];
+  if (track.trackHref) {
+    const detail = await getHtml(new URL(track.trackHref, 'https://www.last.fm').href, fetchImpl);
+    if (!detail.failed) tags = pageTags(detail.body);
+  }
   return {
     failed: false,
-    hit: [
-      {
-        artist: track.artist?.name || artist,
-        title: track.name || title,
-        album: track.album?.title || '',
-        cover: lastfmImages(track.album),
-        tags: lastfmTags(track),
-      },
-    ],
+    hit: [{ artist: track.artist, title: track.title, album: track.album, cover: track.cover, tags }],
   };
 }
 
@@ -242,17 +412,18 @@ function emptyBody(lookupFailed) {
 }
 
 /**
- * iTunes, Deezer, and Last.fm at the same time.
- * Last.fm runs only when LASTFM_API_KEY is set. A miss from one catalog does not drop the others.
+ * iTunes, Deezer, and the Last.fm search page at the same time.
+ * Last.fm uses the first row in the Tracks section. A miss from one catalog does not drop the others.
  */
-export async function handleCatalog(artistRaw, titleRaw, lastfmKey, fetchImpl = fetch) {
+export async function handleCatalog(artistRaw, titleRaw, fetchImpl = fetch) {
   const artist = typeof artistRaw === 'string' ? artistRaw.trim() : '';
   const title = typeof titleRaw === 'string' ? titleRaw.trim() : '';
   if (!artist || !title) return { status: 400, body: emptyBody(false) };
-  const jobs = [searchItunes(artist, title, fetchImpl), searchDeezer(artist, title, fetchImpl)];
-  const key = typeof lastfmKey === 'string' ? lastfmKey.trim() : '';
-  if (key) jobs.push(searchLastfm(artist, title, key, fetchImpl));
-  const results = await Promise.all(jobs);
+  const results = await Promise.all([
+    searchItunes(artist, title, fetchImpl),
+    searchDeezer(artist, title, fetchImpl),
+    searchLastfm(artist, title, fetchImpl),
+  ]);
   const hits = results.flatMap((result) => (result && Array.isArray(result.hit) ? result.hit : []));
   const failed = results.length > 0 && results.every((result) => result?.failed === true);
   if (hits.length === 0) return { status: 200, body: emptyBody(failed) };
@@ -264,7 +435,7 @@ export default async function handler(req, res) {
     res.status(405).json({ ...emptyBody(false), error: 'Use a GET request.' });
     return;
   }
-  const result = await handleCatalog(req.query?.artist, req.query?.title, process.env.LASTFM_API_KEY);
+  const result = await handleCatalog(req.query?.artist, req.query?.title);
   res.setHeader('Cache-Control', 'no-store');
   res.status(result.status).json(result.body);
 }

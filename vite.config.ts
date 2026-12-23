@@ -78,7 +78,7 @@ function readJson(req: import('node:http').IncomingMessage): Promise<Record<stri
   });
 }
 
-function stripeDevApi(secret: string, paymentLink: string, discogsToken: string, lastfmKey: string): Plugin {
+function stripeDevApi(secret: string, paymentLink: string, discogsToken: string): Plugin {
   return {
     name: 'stripe-dev-api',
     configureServer(server) {
@@ -172,7 +172,7 @@ function stripeDevApi(secret: string, paymentLink: string, discogsToken: string,
             return;
           }
           const params = new URL(raw, 'http://127.0.0.1').searchParams;
-          void handleCatalog(params.get('artist'), params.get('title'), lastfmKey)
+          void handleCatalog(params.get('artist'), params.get('title'))
             .then((result) => {
               res.statusCode = result.status;
               res.setHeader('Content-Type', 'application/json');
@@ -267,12 +267,11 @@ export default defineConfig(({ mode }) => {
   const paymentLink = env.NEXT_PUBLIC_STRIPE_PAYMENT_LINK || process.env.NEXT_PUBLIC_STRIPE_PAYMENT_LINK || '';
   const stripeSecret = env.STRIPE_SECRET_KEY || process.env.STRIPE_SECRET_KEY || '';
   const discogsToken = env.DISCOGS_TOKEN || process.env.DISCOGS_TOKEN || '';
-  const lastfmKey = env.LASTFM_API_KEY || process.env.LASTFM_API_KEY || '';
   return {
     define: {
       'process.env.NEXT_PUBLIC_STRIPE_PAYMENT_LINK': JSON.stringify(paymentLink),
     },
-    plugins: [guideSource(), guideMdx(), react(), prerenderRoutes(), stripeDevApi(stripeSecret, paymentLink, discogsToken, lastfmKey)],
+    plugins: [guideSource(), guideMdx(), react(), prerenderRoutes(), stripeDevApi(stripeSecret, paymentLink, discogsToken)],
     server: {
       port: 5173,
       strictPort: true,

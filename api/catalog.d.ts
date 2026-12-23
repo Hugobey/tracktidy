@@ -11,7 +11,6 @@ export function combineCatalog(
 export function handleCatalog(
   artistRaw: unknown,
   titleRaw: unknown,
-  lastfmKey: string | undefined,
   fetchImpl?: typeof fetch,
 ): Promise<{
   status: number;
