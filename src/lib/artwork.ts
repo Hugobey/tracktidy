@@ -1,3 +1,4 @@
+import { EMPTY_CATALOG, lookupOpenCatalog, type CatalogHit } from './catalog.ts';
 import { lookupDiscogsRelease } from './discogs.ts';
 
 export type ImageMime = 'image/jpeg' | 'image/png';
@@ -46,6 +47,8 @@ export type ArtworkDeps = {
   }>;
   /** Name and album only. The genre column is a separate Discogs call. */
   skipDiscogs?: boolean;
+  /** iTunes, Deezer, and Last.fm. Tests pass this so they do not call the server. */
+  catalog?: (artist: string, title: string) => Promise<CatalogHit>;
 };
 
 const USER_AGENT = 'TrackTidy/0.1 (support@track-tidy.com)';
@@ -621,19 +624,25 @@ export async function searchDiscogsArtwork(query: ArtworkQuery): Promise<Artwork
   if (!artist || !title) {
     throw new ArtworkSearchError('Add an artist and a title, then search again.');
   }
-  const found = await lookupDiscogsRelease(artist, title);
-  if (found.lookupFailed) {
-    throw new ArtworkSearchError('Discogs is busy. Wait a moment and try again.');
+  const [found, extra] = await Promise.all([
+    lookupDiscogsRelease(artist, title),
+    lookupOpenCatalog(artist, title).catch(() => EMPTY_CATALOG),
+  ]);
+  const cover = found.cover || extra.cover;
+  if (!cover) {
+    if (found.lookupFailed && (extra.lookupFailed || !extra.album)) {
+      throw new ArtworkSearchError('Discogs is busy. Wait a moment and try again.');
+    }
+    return [];
   }
-  if (!found.cover) return [];
-  const label = found.album || title;
+  const label = found.album || extra.album || title;
   return [
     {
       releaseId: label,
       releaseTitle: label,
       artist,
-      thumbUrl: found.cover,
-      imageUrl: found.cover,
+      thumbUrl: cover,
+      imageUrl: cover,
     },
   ];
 }

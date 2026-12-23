@@ -1,11 +1,30 @@
-import { discogsImageUrl } from './discogs-genre.js';
-
 const USER_AGENT = 'TrackTidy/0.1 +https://www.track-tidy.com';
 const MAX_IMAGE_BYTES = 1_500_000;
 
-/** Fetch one Discogs cover through TrackTidy. The browser cannot read i.discogs.com directly. */
+/** Hosts the cover proxy may fetch. The browser never loads these directly. */
+export function coverImageUrl(value) {
+  if (typeof value !== 'string' || value.trim() === '') return '';
+  let url;
+  try {
+    url = new URL(value.trim());
+  } catch {
+    return '';
+  }
+  if (url.protocol !== 'https:' || url.username || url.password) return '';
+  const host = url.hostname;
+  const allowed =
+    host === 'i.discogs.com' ||
+    host === 'cdn-images.dzcdn.net' ||
+    host === 'lastfm-img.freetls.fastly.net' ||
+    host.endsWith('.mzstatic.com');
+  if (!allowed) return '';
+  if (host === 'i.discogs.com' && url.pathname.toLowerCase().includes('spacer')) return '';
+  return url.toString();
+}
+
+/** Fetch one cover through TrackTidy. The browser cannot read the catalog hosts directly. */
 export async function handleDiscogsCover(src, fetchImpl = fetch) {
-  const url = discogsImageUrl(src);
+  const url = coverImageUrl(src);
   if (!url) return { status: 400, body: null, type: '' };
   let response;
   try {

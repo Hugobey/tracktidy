@@ -27,9 +27,10 @@ export default function PrivacyPage() {
         Choosing an MP3 reads that file on your device. The page uses the Web Audio API, a local metadata parser, and
         a local tempo detector. Tag edits are written into a new download on your device. The audio is not
         re-encoded. TrackTidy does not upload the file or its filename to a TrackTidy server, and it does not put
-        them in analytics events. An artist and title leave this device for a Discogs lookup that goes through
-        TrackTidy. That lookup runs when a track is added to the crate, when you click Match names, when an MP3 has
-        no artwork, and when you click Find artwork. The audio is not sent.
+        them in analytics events. An artist and title leave this device for a catalog lookup that goes through
+        TrackTidy. TrackTidy asks Discogs, iTunes, Deezer, and Last.fm together and does not keep the query. That
+        lookup runs when a track is added to the crate, when you click Match names, when an MP3 has no artwork, and
+        when you click Find artwork. The audio is not sent.
       </p>
       <p>
         WAV, AIFF, FLAC, M4A, and other unsupported files are refused in the browser and are not sent anywhere. There
@@ -66,21 +67,24 @@ export default function PrivacyPage() {
       <p>
         If the MP3 has no artwork, and the artist and title are filled in, the browser asks TrackTidy for a cover. The
         crate does the same lookup for each loaded track that has no artwork. Find artwork does the same lookup when
-        you click it. TrackTidy asks Discogs and does not keep the query. The image is loaded through TrackTidy so it
-        can be saved in the file. The audio file is not sent. You can remove the cover or replace it before you
-        download. The legal basis is that you asked for the lookup by opening a file without artwork, or by clicking
-        Find artwork (GDPR Article 6(1)(b)). Discogs is a separate service with its own policy. If nothing reliable
-        matches, you can upload a JPEG or PNG from this computer instead. That upload stays in the browser.
+        you click it. TrackTidy asks Discogs, iTunes, Deezer, and Last.fm and does not keep the query. The image is
+        loaded through TrackTidy so it can be saved in the file. The audio file is not sent. You can remove the cover
+        or replace it before you download. The legal basis is that you asked for the lookup by opening a file without
+        artwork, or by clicking Find artwork (GDPR Article 6(1)(b)). Those catalogs are separate services with their
+        own policies. If nothing reliable matches, you can upload a JPEG or PNG from this computer instead. That
+        upload stays in the browser.
       </p>
       <h3>Match names</h3>
       <p>
         Match names reads the filename and the artist and title tags and removes common YouTube wording. The artist
-        and title written on the track come from that filename and those tags. The album is the Discogs studio album
-        when one is listed. A compilation is skipped. A folder or playlist name in the album tag is replaced with
-        that album. The genre written on the track is the Discogs style that matches the genre list. The browser
-        sends the artist and title to TrackTidy, which asks Discogs and does not keep the query. The legal basis is
-        that you asked for the lookup by adding the file to the crate, or by clicking Match names (GDPR Article
-        6(1)(b)). If Discogs does not answer, the parsed name is kept.
+        and title written on the track come from that filename and those tags. A close spelling from iTunes, Deezer,
+        or Last.fm can correct the title. The album is the Discogs studio album when one is listed, and otherwise the
+        album named by those catalogs. A Discogs compilation is skipped. A folder or playlist name in the album tag
+        is replaced with that album. The genre written on the track is the Discogs style that matches the genre list,
+        or a genre from iTunes, Deezer, or Last.fm when Discogs has none. The browser sends the artist and title to
+        TrackTidy, which asks those catalogs and does not keep the query. The legal basis is that you asked for the
+        lookup by adding the file to the crate, or by clicking Match names (GDPR Article 6(1)(b)). If none of them
+        answer, the parsed name is kept.
       </p>
       <h3>Filename template</h3>
       <p>

@@ -1046,7 +1046,7 @@ export default function LibraryPage() {
     return false;
   }
 
-  /** Discogs fills the album, the genre, and the cover. A busy answer waits a minute. MusicBrainz is not called. */
+  /** Discogs, iTunes, Deezer, and Last.fm fill the album, the genre, and the cover. A busy Discogs answer waits a minute. */
   function scheduleMatchNames() {
     if (!hydratedRef.current || kindRef.current !== 'files') return;
     if (draining.current) return;

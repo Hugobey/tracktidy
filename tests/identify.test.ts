@@ -1283,6 +1283,75 @@ describe('Discogs catalog', () => {
     expect(busy.discogsEmpty).toBeUndefined();
     expect(busy.lookupFailed).toBe(true);
   });
+
+  it('fills the spelling, album, cover, and genre from the other catalogs when Discogs is empty', async () => {
+    const decision = await resolveDiscogsTrack(
+      { sourceName: 'Chiodan - personana.mp3', artist: 'Chiodan', title: 'personana' },
+      {
+        discogs: async () => ({ styles: [], album: '', cover: '', lookupFailed: false }),
+        catalog: async () => ({
+          artist: 'Chiodan',
+          title: 'Persoana',
+          album: 'Persoana',
+          cover: '/api/discogs-cover?src=deezer',
+          tags: ['house', 'Electronic'],
+          lookupFailed: false,
+        }),
+      },
+    );
+    expect(decision).toMatchObject({
+      artist: 'Chiodan',
+      title: 'Persoana',
+      album: 'Persoana',
+      genre: 'House',
+      cover: '/api/discogs-cover?src=deezer',
+      discogsEmpty: false,
+      lookupFailed: false,
+      outcome: 'confirmed',
+    });
+  });
+
+  it('keeps the Discogs genre when the other catalogs disagree', async () => {
+    const decision = await resolveDiscogsTrack(
+      { sourceName: 'Kavinsky - Nightcall.mp3', artist: 'Kavinsky', title: 'Nightcall' },
+      {
+        discogs: async () => ({ styles: ['House'], album: 'Outrun', cover: 'https://i.discogs.com/outrun.jpg', lookupFailed: false }),
+        catalog: async () => ({
+          artist: 'Kavinsky',
+          title: 'Nightcall',
+          album: 'Nightcall - Single',
+          cover: '/api/discogs-cover?src=itunes',
+          tags: ['Trance'],
+          lookupFailed: false,
+        }),
+      },
+    );
+    expect(decision.genre).toBe('House');
+    expect(decision.album).toBe('Outrun');
+    expect(decision.cover).toBe('https://i.discogs.com/outrun.jpg');
+    expect(decision.title).toBe('Nightcall');
+  });
+
+  it('uses the other catalogs when Discogs is busy', async () => {
+    const decision = await resolveDiscogsTrack(
+      { sourceName: 'Chiodan - personana.mp3', artist: 'Chiodan', title: 'personana' },
+      {
+        discogs: async () => ({ styles: [], lookupFailed: true }),
+        catalog: async () => ({
+          artist: 'Chiodan',
+          title: 'Persoana',
+          album: 'Persoana',
+          cover: '/api/discogs-cover?src=deezer',
+          tags: ['house'],
+          lookupFailed: false,
+        }),
+      },
+    );
+    expect(decision.lookupFailed).toBe(false);
+    expect(decision.title).toBe('Persoana');
+    expect(decision.album).toBe('Persoana');
+    expect(decision.genre).toBe('House');
+  });
 });
 
 describe('match summary', () => {

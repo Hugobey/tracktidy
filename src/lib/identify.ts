@@ -8,6 +8,7 @@ import {
   type RecordingLookup,
   type RecordingName,
 } from './artwork.ts';
+import { EMPTY_CATALOG, lookupOpenCatalog, mergeRelease, type CatalogHit } from './catalog.ts';
 import { lookupDiscogsFile, lookupDiscogsStyles, type DiscogsRelease } from './discogs.ts';
 
 export type ParsedName = {
@@ -667,6 +668,49 @@ export async function resolveTrackGenre(
 }
 
 /** Words outside mix brackets. Three or more can still hide an artist at the front. */
+function catalogFor(
+  deps: ArtworkDeps,
+  artist: string,
+  title: string,
+): Promise<CatalogHit> {
+  if (deps.catalog) return deps.catalog(artist, title);
+  if (!deps.discogs && !deps.fetch && !deps.discogsFile) return lookupOpenCatalog(artist, title);
+  return Promise.resolve(EMPTY_CATALOG);
+}
+
+function releaseFrom(
+  named: NameDecision,
+  found: { styles?: string[]; album?: string; cover?: string; lookupFailed?: boolean },
+  catalog: CatalogHit,
+): NameDecision & { cover: string } {
+  const merged = mergeRelease({
+    artist: named.artist,
+    title: named.title,
+    album: named.album ?? '',
+    genre: named.genre ?? '',
+    styles: found.styles ?? [],
+    discogsAlbum: found.album ?? '',
+    discogsCover: found.cover ?? '',
+    discogsFailed: found.lookupFailed === true,
+    catalog,
+  });
+  if (merged.lookupFailed) {
+    return { ...named, lookupFailed: true, genreLookupFailed: true, albumLookupFailed: true, cover: '' };
+  }
+  const next: NameDecision = { ...named, lookupFailed: false, discogsEmpty: merged.discogsEmpty };
+  if (merged.changedName) {
+    next.artist = merged.artist;
+    next.title = merged.title;
+    if (next.outcome === 'unchanged' || next.outcome === 'matched' || next.outcome === 'unsplit') next.outcome = 'confirmed';
+  }
+  if (merged.genre) next.genre = merged.genre;
+  if (merged.album && merged.album !== (next.album ?? '').trim()) {
+    next.album = merged.album;
+    if (next.outcome === 'unchanged' || next.outcome === 'matched') next.outcome = 'confirmed';
+  }
+  return { ...next, cover: merged.cover };
+}
+
 function looseCandidate(value: string): boolean {
   const bare = value.replace(/\([^)]*\)|\[[^\]]*\]/g, ' ').replace(/\s+/g, ' ').trim();
   return bare.split(' ').filter(Boolean).length >= 3;
@@ -707,18 +751,15 @@ export async function resolveDiscogsTrack(
         };
       }
       if (loose.artist && loose.title) {
-        const choice = genreChoice(loose.styles);
-        const genre = choice.specific || choice.broad || named.genre;
-        const next: NameDecision = {
+        const extra = await catalogFor(deps, loose.artist, loose.title);
+        const namedLoose: NameDecision = {
           ...named,
           artist: loose.artist,
           title: loose.title,
           outcome: 'confirmed',
           lookupFailed: false,
         };
-        if (genre) next.genre = genre;
-        if (loose.album && loose.album !== (next.album ?? '').trim()) next.album = loose.album;
-        return { ...next, cover: loose.cover ?? '', discogsEmpty: (loose.styles ?? []).length === 0 };
+        return releaseFrom(namedLoose, loose, extra);
       }
     } catch {
       return { ...named, outcome: 'matched', lookupFailed: true, genreLookupFailed: true, albumLookupFailed: true, cover: '' };
@@ -731,23 +772,12 @@ export async function resolveDiscogsTrack(
   const lookup =
     deps.discogs ??
     ((name: string, song: string) => lookupDiscogsStyles(name, song) as Promise<DiscogsRelease>);
+  const catalogPromise = catalogFor(deps, artist, title);
   try {
     const found = await lookup(artist, title);
-    if (found.lookupFailed) {
-      return { ...named, lookupFailed: true, genreLookupFailed: true, albumLookupFailed: true, cover: '' };
-    }
-    const choice = genreChoice(found.styles);
-    const genre = choice.specific || choice.broad || named.genre;
-    const album = (found.album ?? '').trim();
-    const next: NameDecision = { ...named, lookupFailed: false, discogsEmpty: (found.styles ?? []).length === 0 };
-    if (genre) next.genre = genre;
-    if (album && album !== (next.album ?? '').trim()) {
-      next.album = album;
-      if (next.outcome === 'unchanged' || next.outcome === 'matched') next.outcome = 'confirmed';
-    }
-    return { ...next, cover: found.cover ?? '' };
+    return releaseFrom(named, found, await catalogPromise);
   } catch {
-    return { ...named, lookupFailed: true, genreLookupFailed: true, albumLookupFailed: true, cover: '' };
+    return releaseFrom(named, { styles: [], album: '', cover: '', lookupFailed: true }, await catalogPromise);
   }
 }
 
