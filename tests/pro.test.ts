@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { isMp3 } from '../src/lib/mp3.ts';
 import { applyRouteMeta } from '../scripts/prerender-routes.ts';
 import { applyTextCleanup, crateTemplate, fieldChanged, readableTrackText, stripPromoText, titleCaseText, tokensFromTemplate } from '../src/lib/crate.ts';
-import { ALBUM_LOOKUP, albumIsDownloadFolder, artworkLookupKey, artworkSettled, artworkStep, autoCleanFields, chooseCover, duplicateStep, duplicateTrackIds, formatTrackEstimate, FREE_LIBRARY_LIMIT, genreFamily, isLibraryRowLocked, libraryPageTake, libraryStatus, libraryWindow, matchNamesStep, patternReviewFields, sharedAlbumKeys, trackMatchesFilter, trackNeedsGenre, trackNeedsNameMatch, visibleLibraryStatus } from '../src/lib/library-clean.ts';
+import { ALBUM_LOOKUP, albumIsDownloadFolder, artworkLookupKey, artworkSettled, artworkStep, autoCleanFields, chooseCover, displayedCover, duplicateStep, duplicateTrackIds, formatTrackEstimate, FREE_LIBRARY_LIMIT, genreFamily, isLibraryRowLocked, libraryPageTake, libraryStatus, libraryWindow, matchNamesStep, patternReviewFields, sharedAlbumKeys, trackMatchesFilter, trackNeedsGenre, trackNeedsNameMatch, visibleLibraryStatus } from '../src/lib/library-clean.ts';
 import { DEFAULT_LIBRARY_TOKENS, renderLibraryFilename, sameOutputName } from '../src/lib/library-name.ts';
 import { zipTracks } from '../src/lib/crate-zip.ts';
 import { handleCheckPro } from '../api/check-pro.js';
@@ -166,6 +166,11 @@ describe('crate artwork and duplicates', () => {
     expect(chooseCover('blob:file', '')).toBe('blob:file');
     expect(chooseCover('blob:file', null)).toBe('blob:file');
     expect(chooseCover(null, '')).toBeNull();
+    expect(displayedCover('blob:file', 'blob:file', '/api/discogs-cover?src=1')).toBe('/api/discogs-cover?src=1');
+    expect(displayedCover('blob:file', 'blob:file', '')).toBe('blob:file');
+    expect(displayedCover('/api/discogs-cover?src=1', 'blob:file', '')).toBe('/api/discogs-cover?src=1');
+    expect(displayedCover(null, 'blob:file', '')).toBe('blob:file');
+    expect(displayedCover(null, null, '')).toBeNull();
     expect(artworkSettled({ ...row, artist: '' }, new Set())).toBe(true);
     expect(artworkSettled(row, new Set([key]))).toBe(true);
     expect(artworkStep({ enabled: false, rows: [row], queued: 0, limit: 1, running: false, finished: new Set() })).toEqual({

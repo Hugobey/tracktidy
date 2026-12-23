@@ -264,6 +264,19 @@ export function chooseCover(fileCover: string | null, found: string | null | und
   return fileCover;
 }
 
+/**
+ * What the row should show after a lookup.
+ * A catalog picture replaces the current one. A miss keeps the picture already
+ * showing, and falls back to the file picture only when the row is empty.
+ */
+export function displayedCover(
+  current: string | null,
+  fileCover: string | null,
+  found: string | null | undefined,
+): string | null {
+  return chooseCover(current || fileCover, found);
+}
+
 /** A row needs no further cover lookup. A picture already on the row still gets one lookup. */
 export function artworkSettled(row: ArtworkRow, finished: ReadonlySet<string>): boolean {
   if (row.failed) return true;

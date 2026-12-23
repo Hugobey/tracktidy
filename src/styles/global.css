@@ -1368,15 +1368,16 @@ p { margin: 0; }
   flex: none;
 }
 
-.cover-empty {
-  display: grid;
-  place-items: center;
-  border-style: dashed;
-  color: var(--faint);
-  font-family: var(--font-mono);
-  font-size: 10px;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
+.cover-placeholder {
+  display: block;
+  overflow: hidden;
+  background: #1c2433;
+}
+
+.cover-placeholder svg {
+  display: block;
+  width: 100%;
+  height: 100%;
 }
 
 .file-col > .wave { margin-top: 16px; }

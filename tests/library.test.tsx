@@ -2,6 +2,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter } from 'react-router-dom';
 import { describe, expect, it } from 'vitest';
 import { ConsentProvider } from '../src/components/Consent.tsx';
+import { ArtworkPanel } from '../src/components/ArtworkPanel.tsx';
 import { CrateRow } from '../src/components/CrateRow.tsx';
 import { CrateLibrary } from '../src/components/CrateLibrary.tsx';
 import { WorkspaceProvider } from '../src/context/WorkspaceContext.tsx';
@@ -288,6 +289,41 @@ describe('pro library page', () => {
     expect(review).toContain('data-status="review"');
     expect(review).toContain('Add title');
     expect(review).toContain('aria-label="Edit Details"');
+    expect(review).toContain('data-testid="cover-placeholder"');
+
+    const pictured = renderToStaticMarkup(
+      <CrateRow
+        row={liveRow({ coverUrl: 'blob:file-cover' })}
+        selected={false}
+        onToggle={() => undefined}
+        onField={() => undefined}
+        onRemove={() => undefined}
+        onReset={() => undefined}
+        onEdit={() => undefined}
+        onStop={() => undefined}
+      />,
+    );
+    expect(pictured).toContain('src="blob:file-cover"');
+    expect(pictured).not.toContain('data-testid="cover-placeholder"');
+
+    const emptyArt = renderToStaticMarkup(
+      <ArtworkPanel
+        previewUrl={null}
+        source={null}
+        artist="Nora"
+        title="Night"
+        album=""
+        remix=""
+        busy={false}
+        note={null}
+        onApply={() => undefined}
+        onRemove={() => undefined}
+        onInteract={() => undefined}
+      />,
+    );
+    expect(emptyArt).toContain('data-testid="cover-placeholder"');
+    expect(emptyArt).toContain('No artwork in this MP3.');
+    expect(emptyArt).not.toContain('>None<');
 
     const busy = renderToStaticMarkup(
       <CrateRow

@@ -457,24 +457,6 @@
 
 .lib-preview-play { transform: translateX(0.5px); }
 
-.lib-cover-empty {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  border: 1px solid var(--lib-line);
-  color: var(--lib-faint);
-}
-
-.lib-cover-empty svg {
-  width: 18px;
-  height: 18px;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.6;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
-
 .lib-title {
   grid-column: 2;
   height: 20px;

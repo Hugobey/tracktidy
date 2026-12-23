@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { CoverImage } from './CoverPlaceholder.tsx';
 import { GenreSelector } from './GenreSelector.tsx';
 import { libraryFieldsDiffer, visibleLibraryStatus, type LibraryMark, type ReviewField, type WaveBand } from '../lib/library-clean.ts';
 import { isPreviewPlaying, subscribePreview, togglePreview } from '../lib/preview-audio.ts';
@@ -216,16 +217,7 @@ function PreviewButton({ id, file, label, playing }: { id: string; file: File | 
 }
 
 function CoverThumb({ url }: { url: string | null }) {
-  if (url) return <img className="lib-cover" src={url} alt="" width={36} height={36} />;
-  return (
-    <span className="lib-cover lib-cover-empty" aria-hidden="true">
-      <Icon>
-        <circle cx="12" cy="12" r="8" />
-        <circle cx="12" cy="12" r="2.2" />
-        <path d="M12 4.2v2.2" />
-      </Icon>
-    </span>
-  );
+  return <CoverImage url={url} className="lib-cover" alt="" />;
 }
 
 function RemoveControl({ onRemove }: { onRemove: () => void }) {

@@ -18,7 +18,7 @@ import {
   artworkLookupKey,
   artworkSettled,
   artworkStep,
-  chooseCover,
+  displayedCover,
   autoCleanFields,
   ANALYSIS_SECONDS_PRIOR,
   duplicateStep,
@@ -836,10 +836,10 @@ export default function LibraryPage() {
     if (!fileCovers.current.has(id)) fileCovers.current.set(id, url);
   }
 
-  /** A catalog picture replaces the file picture. An empty find puts the file picture back. */
+  /** A catalog picture replaces what is showing. A miss keeps it, or restores the file picture when the row is empty. */
   function withCover(row: LibraryTrack, found: string): LibraryTrack {
-    const fallback = fileCovers.current.has(row.id) ? (fileCovers.current.get(row.id) ?? null) : row.coverUrl;
-    const coverUrl = chooseCover(fallback, found);
+    const fileCover = fileCovers.current.has(row.id) ? (fileCovers.current.get(row.id) ?? null) : null;
+    const coverUrl = displayedCover(row.coverUrl, fileCover, found);
     if (coverUrl === row.coverUrl) return row;
     return { ...row, coverUrl };
   }

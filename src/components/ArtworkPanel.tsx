@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react';
+import { CoverImage } from './CoverPlaceholder.tsx';
 import {
   fitArtwork,
   loadArtwork,
@@ -168,13 +169,7 @@ export function ArtworkPanel({
     <div className="artwork" data-testid="artwork-panel">
       <p className="kicker">Artwork</p>
       <div className="artwork-row">
-        {previewUrl ? (
-          <img src={previewUrl} alt="Track artwork" className="cover" data-testid="artwork-current" />
-        ) : (
-          <div className="cover cover-empty" data-testid="artwork-empty">
-            {searchingNow ? '…' : 'None'}
-          </div>
-        )}
+        <CoverImage url={previewUrl} className="cover" alt="Track artwork" />
         <p className="hint artwork-status">{status}</p>
       </div>
       <div className="artwork-actions">
