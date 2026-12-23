@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { handleDiscogsCover } from '../api/discogs-cover.js';
 import {
+  createDiscogsGate,
   discogsCatalog,
   discogsImageUrl,
   discogsQueries,
@@ -9,6 +10,7 @@ import {
   handleDiscogsGenre,
   nameFromDiscogsResults,
 } from '../api/discogs-genre.js';
+import { createDiscogsQueue, lookupDiscogsFile, lookupDiscogsRelease } from '../src/lib/discogs.ts';
 
 function jsonResponse(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
@@ -145,6 +147,21 @@ describe('Discogs genre lookup', () => {
     expect(result.body.styles).toEqual(['House']);
   });
 
+  it('spaces Discogs searches', async () => {
+    const gate = createDiscogsGate(50);
+    const started = Date.now();
+    await Promise.all([gate(), gate(), gate()]);
+    expect(Date.now() - started).toBeGreaterThanOrEqual(80);
+  });
+
+  it('does not wait between searches while tests are running', async () => {
+    const started = Date.now();
+    await handleDiscogsGenre('Kavinsky', 'Nightcall (Original Mix)', 'token-test', () =>
+      Promise.resolve(jsonResponse({ results: [] })),
+    );
+    expect(Date.now() - started).toBeLessThan(500);
+  });
+
   it('reports a busy Discogs response', async () => {
     const result = await handleDiscogsGenre('Fisher', 'Losing It', 'token-test', () =>
       Promise.resolve(new Response('', { status: 429 })),
@@ -184,6 +201,42 @@ describe('Discogs genre lookup', () => {
     expect(catalog.cover).toBe('https://i.discogs.com/outrun.jpg');
     expect(catalog.styles).toEqual(['House', 'Electronic', 'Electro']);
     expect(discogsImageUrl('https://evil.example/cover.jpg')).toBe('');
+  });
+});
+
+describe('Discogs lookup queue', () => {
+  it('waits between lookups', async () => {
+    const enqueue = createDiscogsQueue(50);
+    const started = Date.now();
+    await Promise.all([
+      enqueue(async () => undefined),
+      enqueue(async () => undefined),
+      enqueue(async () => undefined),
+    ]);
+    expect(Date.now() - started).toBeGreaterThanOrEqual(80);
+  });
+
+  it('keeps release and filename lookups to one request at a time', async () => {
+    let active = 0;
+    let peak = 0;
+    const previous = globalThis.fetch;
+    globalThis.fetch = async () => {
+      active += 1;
+      peak = Math.max(peak, active);
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      active -= 1;
+      return jsonResponse({ styles: ['House'], album: '', cover: '' });
+    };
+    try {
+      await Promise.all([
+        lookupDiscogsRelease('Kavinsky', 'Nightcall'),
+        lookupDiscogsRelease('Fisher', 'Losing It'),
+        lookupDiscogsFile('romanthonny.mp3'),
+      ]);
+      expect(peak).toBe(1);
+    } finally {
+      globalThis.fetch = previous;
+    }
   });
 });
 

@@ -1,5 +1,33 @@
 const USER_AGENT = 'TrackTidy/0.1 +https://www.track-tidy.com';
 
+/** Authenticated Discogs allows about 60 searches a minute. One second between calls stays under that. */
+export const DISCOGS_GAP_MS = 1100;
+
+/** Wait so the next Discogs search starts at least gapMs after the previous one. */
+export function createDiscogsGate(gapMs = DISCOGS_GAP_MS) {
+  let chain = Promise.resolve();
+  let readyAt = 0;
+  return function discogsGate() {
+    const ticket = chain.then(async () => {
+      const wait = readyAt - Date.now();
+      if (wait > 0) await new Promise((resolve) => setTimeout(resolve, wait));
+      readyAt = Date.now() + gapMs;
+    });
+    chain = ticket.then(
+      () => undefined,
+      () => undefined,
+    );
+    return ticket;
+  };
+}
+
+const paceDiscogs = process.env.VITEST ? () => Promise.resolve() : createDiscogsGate();
+
+async function discogsSearch(fetchImpl, params, headers) {
+  await paceDiscogs();
+  return fetchImpl(`https://api.discogs.com/database/search?${params}`, { headers });
+}
+
 /** Style names first, then the broader Discogs genre, in result order. */
 export function discogsStyleNames(payload) {
   const results = payload && Array.isArray(payload.results) ? payload.results : [];
@@ -227,7 +255,7 @@ export async function handleDiscogsFile(fileRaw, token, fetchImpl = fetch) {
   const params = new URLSearchParams({ type: 'release', q: residue.slice(0, 200), per_page: '10' });
   let response;
   try {
-    response = await fetchImpl(`https://api.discogs.com/database/search?${params}`, { headers });
+    response = await discogsSearch(fetchImpl, params, headers);
   } catch {
     return { status: 502, body: { styles: [], artist: '', title: '', error: 'Discogs could not be reached. Try again.' } };
   }
@@ -276,7 +304,7 @@ export async function handleDiscogsGenre(artistRaw, titleRaw, token, fetchImpl =
     });
     let response;
     try {
-      response = await fetchImpl(`https://api.discogs.com/database/search?${params}`, { headers });
+      response = await discogsSearch(fetchImpl, params, headers);
     } catch {
       return { status: 502, body: { styles: [], error: 'Discogs could not be reached. Try again.' } };
     }

@@ -914,10 +914,11 @@ export default function LibraryPage() {
       }
       filled += 1;
       const nameHeld = Date.now() < albumHold.current;
+      const genreHeld = Date.now() < genreHold.current;
       const wantName = trackNeedsNameMatch(row);
       const wantGenre =
         trackNeedsGenre(row) && !genreDone.current.has(row.id) && !genreCooling.current.has(row.id);
-      if ((wantName && !nameHeld) || wantGenre) {
+      if ((wantName && !nameHeld) || (wantGenre && !genreHeld)) {
         if (!matchQueued.current.has(row.id)) pending.push(row);
         continue;
       }
@@ -963,7 +964,7 @@ export default function LibraryPage() {
 
   function noteGenreMiss(id: string) {
     genreCooling.current.add(id);
-    genreHold.current = Date.now() + 30000;
+    genreHold.current = Date.now() + 60000;
     armGenreRetry();
   }
 
@@ -989,12 +990,12 @@ export default function LibraryPage() {
     // A busy lookup must not lock the download-folder name in place.
     const tries = (albumTries.current.get(id) ?? 0) + 1;
     albumTries.current.set(id, tries);
-    albumHold.current = Date.now() + (tries >= 6 ? 120000 : 30000);
+    albumHold.current = Date.now() + (tries >= 6 ? 120000 : 60000);
     armAlbumRetry();
     return false;
   }
 
-  /** Discogs fills the album and the cover. The local audio model fills an empty genre. MusicBrainz is not called. */
+  /** Discogs fills the album, the genre, and the cover. A busy answer waits a minute. MusicBrainz is not called. */
   function scheduleMatchNames() {
     if (!hydratedRef.current || kindRef.current !== 'files') return;
     if (draining.current) return;
@@ -1017,7 +1018,11 @@ export default function LibraryPage() {
           matchQueued.current.delete(track.id);
           const needsName = Boolean(latest && trackNeedsNameMatch(latest) && Date.now() >= albumHold.current);
           const needsGenre = Boolean(
-            latest && trackNeedsGenre(latest) && !genreDone.current.has(latest.id) && !genreCooling.current.has(latest.id),
+            latest &&
+              trackNeedsGenre(latest) &&
+              !genreDone.current.has(latest.id) &&
+              !genreCooling.current.has(latest.id) &&
+              Date.now() >= genreHold.current,
           );
           if (!latest || (!needsName && !needsGenre)) {
             publishMatchProgress(true);
@@ -1053,6 +1058,18 @@ export default function LibraryPage() {
             setRows(rowsRef.current.map((row) => (row.id === next.id ? next : row)));
           }
           publishMatchProgress(true);
+          if (discogsFailed) {
+            const until = Date.now() + 60000;
+            if (genreHold.current < until) {
+              genreHold.current = until;
+              armGenreRetry();
+            }
+            if (albumHold.current < until) {
+              albumHold.current = until;
+              armAlbumRetry();
+            }
+            break;
+          }
         }
       } finally {
         pending.forEach((row) => matchQueued.current.delete(row.id));

@@ -11,6 +11,28 @@ export type DiscogsFileHit = DiscogsRelease & {
   title: string;
 };
 
+/** One lookup at a time, with a gap between starts. Tests use no gap. */
+export function createDiscogsQueue(gapMs: number) {
+  let chain: Promise<void> = Promise.resolve();
+  let readyAt = 0;
+  return function enqueue<T>(job: () => Promise<T>): Promise<T> {
+    const run = chain.then(async () => {
+      const wait = readyAt - Date.now();
+      if (wait > 0) await new Promise((resolve) => setTimeout(resolve, wait));
+      readyAt = Date.now() + gapMs;
+      return job();
+    });
+    chain = run.then(
+      () => undefined,
+      () => undefined,
+    );
+    return run;
+  };
+}
+
+const DISCOGS_GAP_MS = 1100;
+const enqueueDiscogs = createDiscogsQueue(import.meta.env.VITEST ? 0 : DISCOGS_GAP_MS);
+
 /** Browser path for a Discogs image. Anything else is refused so the page never fetches i.discogs.com. */
 export function discogsCoverSrc(remote: string): string {
   try {
@@ -29,23 +51,25 @@ export async function lookupDiscogsRelease(artist: string, title: string): Promi
   const song = title.trim();
   const empty = { styles: [], album: '', cover: '', lookupFailed: false };
   if (!name || !song) return empty;
-  try {
-    const params = new URLSearchParams({ artist: name, title: song });
-    const response = await fetch(`/api/discogs-genre?${params}`);
-    if (response.status === 429 || response.status >= 500) return { ...empty, lookupFailed: true };
-    if (!response.ok) return { ...empty, lookupFailed: true };
-    const body: unknown = await response.json();
-    const record = body && typeof body === 'object' ? body : {};
-    const styles =
-      'styles' in record && Array.isArray(record.styles)
-        ? record.styles.filter((item): item is string => typeof item === 'string' && item.trim().length > 0)
-        : [];
-    const album = 'album' in record && typeof record.album === 'string' ? record.album.trim() : '';
-    const remote = 'cover' in record && typeof record.cover === 'string' ? record.cover.trim() : '';
-    return { styles, album, cover: discogsCoverSrc(remote), lookupFailed: false };
-  } catch {
-    return { ...empty, lookupFailed: true };
-  }
+  return enqueueDiscogs(async () => {
+    try {
+      const params = new URLSearchParams({ artist: name, title: song });
+      const response = await fetch(`/api/discogs-genre?${params}`);
+      if (response.status === 429 || response.status >= 500) return { ...empty, lookupFailed: true };
+      if (!response.ok) return { ...empty, lookupFailed: true };
+      const body: unknown = await response.json();
+      const record = body && typeof body === 'object' ? body : {};
+      const styles =
+        'styles' in record && Array.isArray(record.styles)
+          ? record.styles.filter((item): item is string => typeof item === 'string' && item.trim().length > 0)
+          : [];
+      const album = 'album' in record && typeof record.album === 'string' ? record.album.trim() : '';
+      const remote = 'cover' in record && typeof record.cover === 'string' ? record.cover.trim() : '';
+      return { styles, album, cover: discogsCoverSrc(remote), lookupFailed: false };
+    } catch {
+      return { ...empty, lookupFailed: true };
+    }
+  });
 }
 
 /** Artist and title from a filename Discogs can confirm, plus the album, styles, and cover. */
@@ -53,25 +77,27 @@ export async function lookupDiscogsFile(file: string): Promise<DiscogsFileHit> {
   const name = file.trim();
   const empty = { styles: [], album: '', cover: '', artist: '', title: '', lookupFailed: false };
   if (!name) return empty;
-  try {
-    const params = new URLSearchParams({ file: name });
-    const response = await fetch(`/api/discogs-genre?${params}`);
-    if (response.status === 429 || response.status >= 500) return { ...empty, lookupFailed: true };
-    if (!response.ok) return { ...empty, lookupFailed: true };
-    const body: unknown = await response.json();
-    const record = body && typeof body === 'object' ? body : {};
-    const styles =
-      'styles' in record && Array.isArray(record.styles)
-        ? record.styles.filter((item): item is string => typeof item === 'string' && item.trim().length > 0)
-        : [];
-    const album = 'album' in record && typeof record.album === 'string' ? record.album.trim() : '';
-    const remote = 'cover' in record && typeof record.cover === 'string' ? record.cover.trim() : '';
-    const artist = 'artist' in record && typeof record.artist === 'string' ? record.artist.trim() : '';
-    const title = 'title' in record && typeof record.title === 'string' ? record.title.trim() : '';
-    return { styles, album, cover: discogsCoverSrc(remote), artist, title, lookupFailed: false };
-  } catch {
-    return { ...empty, lookupFailed: true };
-  }
+  return enqueueDiscogs(async () => {
+    try {
+      const params = new URLSearchParams({ file: name });
+      const response = await fetch(`/api/discogs-genre?${params}`);
+      if (response.status === 429 || response.status >= 500) return { ...empty, lookupFailed: true };
+      if (!response.ok) return { ...empty, lookupFailed: true };
+      const body: unknown = await response.json();
+      const record = body && typeof body === 'object' ? body : {};
+      const styles =
+        'styles' in record && Array.isArray(record.styles)
+          ? record.styles.filter((item): item is string => typeof item === 'string' && item.trim().length > 0)
+          : [];
+      const album = 'album' in record && typeof record.album === 'string' ? record.album.trim() : '';
+      const remote = 'cover' in record && typeof record.cover === 'string' ? record.cover.trim() : '';
+      const artist = 'artist' in record && typeof record.artist === 'string' ? record.artist.trim() : '';
+      const title = 'title' in record && typeof record.title === 'string' ? record.title.trim() : '';
+      return { styles, album, cover: discogsCoverSrc(remote), artist, title, lookupFailed: false };
+    } catch {
+      return { ...empty, lookupFailed: true };
+    }
+  });
 }
 
 /** Styles from Discogs for one song. The token stays on the server. */

@@ -1,3 +1,7 @@
+export const DISCOGS_GAP_MS: number;
+
+export function createDiscogsGate(gapMs?: number): () => Promise<void>;
+
 export function discogsStyleNames(payload: unknown): string[];
 
 export function discogsImageUrl(value: unknown): string;
