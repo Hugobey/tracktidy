@@ -103,6 +103,42 @@ export function unpackCrate(stored: StoredCrate): { kind: StoredCrate['kind']; t
 }
 
 let saveTail: Promise<void> = Promise.resolve();
+let revision = 0;
+/** Ids and file names removed by Clear crate. A later save must not put them back. */
+let sealedIds = new Set<string>();
+
+export function crateRevision(): number {
+  return revision;
+}
+
+/** Forget these rows. Saves that started earlier, or that still contain them, are dropped. */
+export function sealCrate(ids: readonly string[]): number {
+  sealedIds = new Set(ids.filter((id) => id.trim() !== ''));
+  revision += 1;
+  return revision;
+}
+
+/** Let these rows be saved again. Other cleared rows stay blocked for this page load. */
+export function unsealRows(ids: readonly string[]): void {
+  for (const id of ids) {
+    if (id.trim() !== '') sealedIds.delete(id);
+  }
+}
+
+export function crateRowSealed(id: string, sourceName: string): boolean {
+  return sealedIds.has(id) || (sourceName !== '' && sealedIds.has(sourceName));
+}
+
+export function withoutSealedRows<T extends { id: string; sourceName: string }>(rows: T[]): T[] {
+  if (sealedIds.size === 0) return rows;
+  const next = rows.filter((row) => !crateRowSealed(row.id, row.sourceName));
+  return next.length === rows.length ? rows : next;
+}
+
+export function crateSaveAllowed(stamp: number, crate: { rows: { id: string; sourceName: string }[] }): boolean {
+  if (stamp !== revision) return false;
+  return !crate.rows.some((row) => crateRowSealed(row.id, row.sourceName));
+}
 
 async function saveCrateNow(crate: StoredCrate): Promise<void> {
   if (typeof indexedDB === 'undefined') return;
@@ -116,8 +152,11 @@ async function saveCrateNow(crate: StoredCrate): Promise<void> {
   db.close();
 }
 
-export function saveCrate(crate: StoredCrate): Promise<void> {
-  const run = saveTail.then(() => saveCrateNow(crate));
+export function saveCrate(crate: StoredCrate, stamp = revision): Promise<void> {
+  const run = saveTail.then(async () => {
+    if (!crateSaveAllowed(stamp, crate)) return;
+    await saveCrateNow(crate);
+  });
   saveTail = run.then(
     () => undefined,
     () => undefined,

@@ -1,5 +1,6 @@
 import { createContext, useContext, useMemo, useRef, useState, type ReactNode } from 'react';
 import { autoCleanFields, readableLibraryNames, type LibraryTrack } from '../lib/library-clean.ts';
+import { crateRowSealed } from '../lib/library-store.ts';
 import { DEMO_LIBRARY } from '../lib/library-demo.ts';
 import { DEFAULT_LIBRARY_TOKENS, renderLibraryFilename, sameOutputName, type LibraryToken } from '../lib/library-name.ts';
 import type { FallbackPayload, TrackFields } from '../lib/types.ts';
@@ -59,6 +60,7 @@ type WorkspaceValue = {
   updateTracks: (edits: { id: string; patch: Partial<TrackMetadata> }[]) => CrateLibraryRow[] | null;
   replaceRows: (rows: LibraryTrack[]) => CrateLibraryRow[];
   pushHistory: () => void;
+  forgetHistory: () => void;
   undo: () => { rows: CrateLibraryRow[]; tokens: LibraryToken[]; kind: CrateKind } | null;
   redo: () => { rows: CrateLibraryRow[]; tokens: LibraryToken[]; kind: CrateKind } | null;
   setTokens: (tokens: LibraryToken[], remember?: boolean) => void;
@@ -189,6 +191,12 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       kind: kindRef.current,
     });
     if (past.current.length > HISTORY_LIMIT) past.current.shift();
+    ahead.current = [];
+    publishHistory();
+  }
+
+  function forgetHistory() {
+    past.current = [];
     ahead.current = [];
     publishHistory();
   }
@@ -346,6 +354,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   }
 
   function adoptEditorTrack(input: EditorAdopt) {
+    if (crateRowSealed(input.id, input.sourceName)) return;
     dirtyRef.current = true;
     const existing = tracksRef.current.find((track) => track.id === input.id || track.sourceName === input.sourceName);
     const file =
@@ -480,6 +489,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     updateTracks,
     replaceRows,
     pushHistory,
+    forgetHistory,
     undo,
     redo,
     setTokens,

@@ -58,7 +58,7 @@ import {
   type LibraryToken,
 } from '../lib/library-name.ts';
 import { takeEditorFields } from '../lib/library-link.ts';
-import { loadCrate, packCrate, saveCrate, unpackCrate } from '../lib/library-store.ts';
+import { loadCrate, packCrate, saveCrate, sealCrate, unpackCrate, unsealRows, withoutSealedRows } from '../lib/library-store.ts';
 import { useWorkspace } from '../context/WorkspaceContext.tsx';
 import { fitArtwork, loadArtwork, searchDiscogsArtwork } from '../lib/artwork.ts';
 import { resolveRowGenre } from '../lib/audio-genre.ts';
@@ -472,7 +472,12 @@ export default function LibraryPage() {
     workspaceRef.current = workspace;
     // A match can write the genre after this render was created. Copying the
     // older list back into the ref drops that genre before the next track.
-    if (rowsEpoch.current === epochAtRender) rowsRef.current = rows;
+    // Rows removed by Clear crate are not copied back.
+    if (rowsEpoch.current === epochAtRender) {
+      const live = withoutSealedRows(rows);
+      rowsRef.current = live;
+      if (live !== rows) setRows(live);
+    }
     tokensRef.current = tokens;
     kindRef.current = kind;
     proRef.current = pro.pro;
@@ -575,8 +580,9 @@ export default function LibraryPage() {
   }, []);
 
   function setRows(action: LibraryTrack[] | ((current: LibraryTrack[]) => LibraryTrack[])) {
-    const current = rowsRef.current;
-    const next = typeof action === 'function' ? action(current) : action;
+    const current = withoutSealedRows(rowsRef.current);
+    const produced = typeof action === 'function' ? action(current) : action;
+    const next = withoutSealedRows(produced);
     rowsEpoch.current += 1;
     rowsRef.current = workspace.replaceRows(next);
   }
@@ -1512,7 +1518,7 @@ export default function LibraryPage() {
   useEffect(() => {
     if (!hydrated) return undefined;
     const timer = window.setTimeout(() => {
-      void saveCrate(packCrate(kindRef.current, tokensRef.current, rowsRef.current)).catch(() => undefined);
+      void saveCrate(packCrate(kindRef.current, tokensRef.current, withoutSealedRows(rowsRef.current))).catch(() => undefined);
     }, 400);
     return () => window.clearTimeout(timer);
   }, [hydrated, kind, tokens, rows]);
@@ -1812,6 +1818,7 @@ export default function LibraryPage() {
     resetArtwork();
     dropQueue();
     const next = workspace.loadDemo();
+    unsealRows(next.map((row) => row.id));
     kindRef.current = 'demo';
     rowsRef.current = next;
     setFilter('all');
@@ -1830,12 +1837,15 @@ export default function LibraryPage() {
   }
 
   function clearCrate() {
-    if (rowsRef.current.length === 0 && kindRef.current === 'empty') return;
+    if (rows.length === 0 && queueRef.current.length === 0 && kind === 'empty') return;
     setConfirmClear(true);
   }
 
   function commitClear() {
     stopPreview();
+    const ids = [...rowsRef.current, ...rows].map((row) => row.id);
+    if (session?.editorTrackId) ids.push(session.editorTrackId);
+    const stamp = sealCrate(ids);
     matchGen.current += 1;
     matchingRef.current = false;
     setMatching(false);
@@ -1843,15 +1853,14 @@ export default function LibraryPage() {
     setMatchJob(null);
     resetArtwork();
     dropQueue();
-    if (rowsRef.current.length === 0 && kindRef.current === 'empty') return;
-    remember();
+    workspace.forgetHistory();
     kindRef.current = 'empty';
     rowsRef.current = [];
     setKind('empty');
     setRows([]);
     setSelected(new Set());
     setNote(null);
-    void saveCrate(packCrate('empty', tokensRef.current, [])).catch(() => undefined);
+    void saveCrate(packCrate('empty', tokensRef.current, []), stamp).catch(() => undefined);
   }
 
   async function downloadZip() {
