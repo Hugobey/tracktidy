@@ -254,11 +254,20 @@ export function artworkLookupKey(id: string, artist: string, title: string): str
   return `${id}\n${artist.trim().toLowerCase()}\n${title.trim().toLowerCase()}`;
 }
 
-/** A row needs no further cover lookup. Skeletons stay open until the file is read. */
+/**
+ * A found catalog cover replaces the picture from the file.
+ * An empty find leaves that picture in place.
+ */
+export function chooseCover(fileCover: string | null, found: string | null | undefined): string | null {
+  const next = found?.trim() ?? '';
+  if (next) return next;
+  return fileCover;
+}
+
+/** A row needs no further cover lookup. A picture already on the row still gets one lookup. */
 export function artworkSettled(row: ArtworkRow, finished: ReadonlySet<string>): boolean {
   if (row.failed) return true;
   if (row.skeleton) return false;
-  if (row.coverUrl) return true;
   if (!row.artist.trim() || !row.title.trim()) return true;
   return finished.has(artworkLookupKey(row.id, row.artist, row.title));
 }

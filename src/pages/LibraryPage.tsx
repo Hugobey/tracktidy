@@ -19,6 +19,7 @@ import {
   artworkLookupKey,
   artworkSettled,
   artworkStep,
+  chooseCover,
   autoCleanFields,
   ANALYSIS_SECONDS_PRIOR,
   duplicateStep,
@@ -60,7 +61,7 @@ import {
 import { takeEditorFields } from '../lib/library-link.ts';
 import { loadCrate, packCrate, saveCrate, unpackCrate } from '../lib/library-store.ts';
 import { useWorkspace } from '../context/WorkspaceContext.tsx';
-import { searchDiscogsArtwork } from '../lib/artwork.ts';
+import { fitArtwork, loadArtwork, searchDiscogsArtwork } from '../lib/artwork.ts';
 import { resolveRowGenre } from '../lib/audio-genre.ts';
 import { matchSummary, resolveDiscogsTrack, type MatchCounts, type NameDecision } from '../lib/identify.ts';
 import { stopPreview } from '../lib/preview-audio.ts';
@@ -434,6 +435,7 @@ export default function LibraryPage() {
   const artQueued = useRef(new Set<string>());
   const artJobs = useRef(0);
   const artGen = useRef(0);
+  const fileCovers = useRef(new Map<string, string | null>());
   const analyzingIds = useRef(new Set<string>());
   const visibleKey = useRef('');
   const skippedRef = useRef(0);
@@ -714,13 +716,14 @@ export default function LibraryPage() {
         }
         const holder = rowsRef.current.find((row) => row.id === track.id);
         const coverKeptOff = workspace.trackById(track.id)?.coverRemoved ?? false;
-        if (holder && !holder.coverUrl && !coverKeptOff) {
+        if (holder && !coverKeptOff && !fileCovers.current.has(track.id)) {
           try {
             const parsed = await withTimeout(
               readTrack(source, { filename: track.sourceName, duration: false }),
               15000,
               `${track.sourceName} artwork was not read.`,
             );
+            fileCovers.current.set(track.id, parsed.coverUrl);
             if (parsed.coverUrl) {
               setRows((current) => {
                 const next = current.map((row) => (row.id === track.id && !row.coverUrl ? { ...row, coverUrl: parsed.coverUrl } : row));
@@ -813,6 +816,7 @@ export default function LibraryPage() {
   function resetArtwork() {
     artGen.current += 1;
     artQueued.current.clear();
+    fileCovers.current.clear();
     artJobs.current = 0;
     if (artRetry.current !== null) {
       window.clearTimeout(artRetry.current);
@@ -830,7 +834,42 @@ export default function LibraryPage() {
     }, 60000);
   }
 
-  /** Cover lookup for loaded tracks that have an artist and a title but no picture. */
+  function rememberFileCover(id: string, url: string | null) {
+    if (!fileCovers.current.has(id)) fileCovers.current.set(id, url);
+  }
+
+  /** A catalog picture replaces the file picture. An empty find puts the file picture back. */
+  function withCover(row: LibraryTrack, found: string): LibraryTrack {
+    const fallback = fileCovers.current.has(row.id) ? (fileCovers.current.get(row.id) ?? null) : row.coverUrl;
+    const coverUrl = chooseCover(fallback, found);
+    if (coverUrl === row.coverUrl) return row;
+    return { ...row, coverUrl };
+  }
+
+  async function usableCover(url: string): Promise<string> {
+    try {
+      await loadArtwork(url);
+      return url;
+    } catch {
+      return '';
+    }
+  }
+
+  /** The file picture stays in the download unless a catalog cover replaced it. */
+  async function artworkForExport(row: LibraryTrack): Promise<'keep' | { data: Uint8Array; mime: string }> {
+    const url = row.coverUrl;
+    const fileUrl = fileCovers.current.get(row.id) ?? null;
+    if (!url || url === fileUrl) return 'keep';
+    try {
+      const loaded = await loadArtwork(url);
+      const fitted = await fitArtwork(loaded.bytes, loaded.mime);
+      return { data: fitted.bytes, mime: fitted.mime };
+    } catch {
+      return 'keep';
+    }
+  }
+
+  /** Cover lookup for loaded tracks that have an artist and a title. */
   function scheduleArtwork() {
     if (kindRef.current !== 'files' || !hydratedRef.current) return;
     const limit = proRef.current
@@ -865,7 +904,7 @@ export default function LibraryPage() {
         const latest = rowsRef.current.find((row) => row.id === track.id) ?? track;
         const artist = latest.fields.artist.trim();
         const title = latest.fields.title.trim();
-        if (workspaceRef.current.trackById(latest.id)?.coverRemoved || latest.coverUrl || !artist || !title) {
+        if (workspaceRef.current.trackById(latest.id)?.coverRemoved || !artist || !title) {
           release(track.id);
           rememberArtwork(artworkLookupKey(latest.id, artist, title));
           continue;
@@ -879,7 +918,7 @@ export default function LibraryPage() {
             album: latest.fields.album,
             remix: latest.fields.remix,
           });
-          url = hits[0]?.thumbUrl ?? null;
+          url = hits[0]?.thumbUrl ? await usableCover(hits[0].thumbUrl) : null;
         } catch {
           artworkFailed = true;
           url = null;
@@ -896,10 +935,8 @@ export default function LibraryPage() {
         }
         rememberArtwork(artworkLookupKey(track.id, artist, title));
         const sameName = current.fields.artist.trim() === artist && current.fields.title.trim() === title;
-        if (!url || !sameName || current.coverUrl || workspaceRef.current.trackById(current.id)?.coverRemoved) continue;
-        setRows((rowsNow) =>
-          rowsNow.map((row) => (row.id === current.id && !row.coverUrl ? { ...row, coverUrl: url } : row)),
-        );
+        if (!sameName || workspaceRef.current.trackById(current.id)?.coverRemoved) continue;
+        setRows((rowsNow) => rowsNow.map((row) => (row.id === current.id ? withCover(row, url ?? '') : row)));
       }
     });
     const settled = job.then(
@@ -1123,7 +1160,11 @@ export default function LibraryPage() {
               cleaned: { ...next.cleaned, album: decision.album },
             };
           }
-          if (!discogsFailed && decision.cover && !next.coverUrl) next = { ...next, coverUrl: decision.cover };
+          if (!discogsFailed) {
+            const picture = decision.cover ? await usableCover(decision.cover) : '';
+            next = withCover(next, picture);
+            rememberArtwork(artworkLookupKey(current.id, next.fields.artist, next.fields.title));
+          }
           if (!discogsFailed && (needsAlbum || needsName)) albumAsked.current.add(current.id);
           if (next !== current) {
             setRows(rowsRef.current.map((row) => (row.id === next.id ? next : row)));
@@ -1213,6 +1254,7 @@ export default function LibraryPage() {
         analysing: analyze,
         enterDelay: slot.enterDelay,
       };
+      rememberFileCover(slot.id, result.coverUrl);
       publishRows(rowsRef.current.map((row) => (row.id === slot.id ? live : { ...row, scanning: false })));
       if (analyze) {
         await scheduleEnrich([live], () => run.current === id);
@@ -1667,14 +1709,14 @@ export default function LibraryPage() {
         );
         if (matchGen.current !== gen) return;
         const genreLabel = !heard.genreFailed && heard.genre && heard.genre !== row.fields.genre ? heard.genre : '';
-        const cover = !discogsFailed && decision.cover ? decision.cover : '';
-        if (cover) covers.set(row.id, cover);
-        if (genreLabel || cover) {
+        const cover = !discogsFailed && decision.cover ? await usableCover(decision.cover) : '';
+        if (!discogsFailed) covers.set(row.id, cover);
+        if (genreLabel || !discogsFailed) {
           setRows(
             rowsRef.current.map((item) => {
               if (item.id !== row.id) return item;
               const withLabel = genreLabel ? withGenre(item, genreLabel, true) : item;
-              return cover && !withLabel.coverUrl ? { ...withLabel, coverUrl: cover } : withLabel;
+              return discogsFailed ? withLabel : withCover(withLabel, cover);
             }),
           );
         }
@@ -1708,10 +1750,15 @@ export default function LibraryPage() {
       const flagged = rowsRef.current.map((row) => {
         if (!targetIds.has(row.id)) return row;
         const albumDone = noteAlbumAttempt(row.id, albumMissed.has(row.id));
-        const cover = covers.get(row.id);
+        const patch = patches.get(row.id);
+        const base = covers.has(row.id) ? withCover(row, covers.get(row.id) ?? '') : row;
+        if (covers.has(row.id)) {
+          rememberArtwork(
+            artworkLookupKey(row.id, patch?.artist ?? base.fields.artist, patch?.title ?? base.fields.title),
+          );
+        }
         return {
-          ...row,
-          ...(cover && !row.coverUrl ? { coverUrl: cover } : {}),
+          ...base,
           namesMatched: true,
           albumMatched: albumDone ? true : row.albumMatched === true,
           albumLookup: albumDone ? ALBUM_LOOKUP : (row.albumLookup ?? 0),
@@ -1844,7 +1891,7 @@ export default function LibraryPage() {
           original: entry.row.original,
           remixFrame: entry.row.remixFrame,
           fallback: entry.row.fallback,
-          artwork: 'keep',
+          artwork: await artworkForExport(entry.row),
         });
         await zip.add(entry.name, storedBlob(written.bytes));
       }

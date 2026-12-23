@@ -598,6 +598,10 @@ export function TrackSessionProvider({ children }: { children: ReactNode }) {
     setTrack(next);
     setPhase('edit');
     void analyse(id, buffer);
+    const catalogCover = (latest?.coverUrl ?? '').startsWith('/api/discogs-cover');
+    if (!latest?.coverRemoved && !catalogCover && next.fields.artist.trim() && next.fields.title.trim()) {
+      void lookupCover(id, next.fields);
+    }
   }
 
   async function ingest(file: File, extra: boolean) {
@@ -738,7 +742,7 @@ export function TrackSessionProvider({ children }: { children: ReactNode }) {
       );
     }
     void analyse(id, buffer);
-    if (!parsed.coverUrl && parsed.fields.artist.trim() && parsed.fields.title.trim()) {
+    if (parsed.fields.artist.trim() && parsed.fields.title.trim()) {
       void lookupCover(id, parsed.fields);
     }
   }
@@ -757,21 +761,25 @@ export function TrackSessionProvider({ children }: { children: ReactNode }) {
       if (id !== loadId.current || artworkLock.current) return;
       const hit = hits[0];
       if (!hit) {
-        setArtworkNote('No reliable artwork match was found for this artist and title. You can upload an image instead.');
+        if (!trackRef.current?.coverUrl) {
+          setArtworkNote('No reliable artwork match was found for this artist and title. You can upload an image instead.');
+        }
         return;
       }
       const loaded = await lib.loadArtwork(hit.imageUrl);
       if (id !== loadId.current || artworkLock.current) return;
       const fitted = await lib.fitArtwork(loaded.bytes, loaded.mime);
       const seen = trackRef.current;
-      if (id !== loadId.current || artworkLock.current || !seen || seen.coverUrl || seen.coverChanged || seen.hadCover) return;
+      if (id !== loadId.current || artworkLock.current || !seen) return;
+      if (seen.coverChanged && (seen.coverFrom === 'upload' || !seen.coverUrl)) return;
       const copy = new ArrayBuffer(fitted.bytes.byteLength);
       new Uint8Array(copy).set(fitted.bytes);
       const bytes = new Uint8Array(copy);
       const url = URL.createObjectURL(new Blob([copy], { type: fitted.mime }));
       rememberCover(url);
       setTrack((current) => {
-        if (artworkLock.current || !current || current.coverUrl || current.coverChanged || current.hadCover) return current;
+        if (artworkLock.current || !current) return current;
+        if (current.coverChanged && (current.coverFrom === 'upload' || !current.coverUrl)) return current;
         return {
           ...current,
           coverUrl: url,
@@ -783,6 +791,7 @@ export function TrackSessionProvider({ children }: { children: ReactNode }) {
       });
     } catch (caught) {
       if (id !== loadId.current || artworkLock.current) return;
+      if (trackRef.current?.coverUrl) return;
       setArtworkNote(caught instanceof Error ? caught.message : 'Artwork search failed. You can upload an image instead.');
     } finally {
       if (id === loadId.current) setArtworkBusy(false);

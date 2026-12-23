@@ -29,8 +29,9 @@ export default function PrivacyPage() {
         re-encoded. TrackTidy does not upload the file or its filename to a TrackTidy server, and it does not put
         them in analytics events. An artist and title leave this device for a catalog lookup that goes through
         TrackTidy. TrackTidy asks Discogs, iTunes, Deezer, and Last.fm together and does not keep the query. That
-        lookup runs when a track is added to the crate, when you click Match names, when an MP3 has no artwork, and
-        when you click Find artwork. The audio is not sent.
+        lookup runs when a track is added to the crate, when you click Match names, and when you click Find artwork.
+        A cover that comes back replaces the picture already in the file. If none comes back, that picture stays.
+        The audio is not sent.
       </p>
       <p>
         WAV, AIFF, FLAC, M4A, and other unsupported files are refused in the browser and are not sent anywhere. There
@@ -65,14 +66,14 @@ export default function PrivacyPage() {
       </p>
       <h3>Artwork search</h3>
       <p>
-        If the MP3 has no artwork, and the artist and title are filled in, the browser asks TrackTidy for a cover. The
-        crate does the same lookup for each loaded track that has no artwork. Find artwork does the same lookup when
-        you click it. TrackTidy asks Discogs, iTunes, Deezer, and Last.fm and does not keep the query. The image is
-        loaded through TrackTidy so it can be saved in the file. The audio file is not sent. You can remove the cover
-        or replace it before you download. The legal basis is that you asked for the lookup by opening a file without
-        artwork, or by clicking Find artwork (GDPR Article 6(1)(b)). Those catalogs are separate services with their
-        own policies. If nothing reliable matches, you can upload a JPEG or PNG from this computer instead. That
-        upload stays in the browser.
+        When the artist and title are filled in, the browser asks TrackTidy for a cover. The crate does the same
+        lookup for each loaded track. Find artwork does the same lookup when you click it. TrackTidy asks Discogs,
+        iTunes, Deezer, and Last.fm and does not keep the query. A picture that comes back replaces the one in the
+        file. If none comes back, the picture already in the file stays. The image is loaded through TrackTidy so it
+        can be saved in the file. The audio file is not sent. You can remove the cover or replace it before you
+        download. The legal basis is that you asked for the lookup by opening a file, or by clicking Find artwork
+        (GDPR Article 6(1)(b)). Those catalogs are separate services with their own policies. If nothing reliable
+        matches, you can upload a JPEG or PNG from this computer instead. That upload stays in the browser.
       </p>
       <h3>Match names</h3>
       <p>
