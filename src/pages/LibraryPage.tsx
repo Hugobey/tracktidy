@@ -231,6 +231,18 @@ function genreSettled(decision: Pick<NameDecision, 'genre' | 'lookupFailed' | 'a
   return Boolean(decision.genre) || (!decision.lookupFailed && decision.albumLookupFailed !== true && decision.genreLookupFailed !== true);
 }
 
+/** The audio model only hears a track Discogs answered with an empty style list. */
+async function bytesForGenreModel(row: LibraryTrack, discogsEmpty: boolean, discogsFailed: boolean): Promise<ArrayBuffer | null> {
+  if (!import.meta.env.DEV || !discogsEmpty || discogsFailed) return null;
+  const file = trackAudio(row);
+  if (!file) return null;
+  try {
+    return await file.arrayBuffer();
+  } catch {
+    return null;
+  }
+}
+
 /** Write a genre onto the row without touching the artist, title, or album. */
 function withGenre(row: LibraryTrack, genre: string, settled: boolean): LibraryTrack {
   const next = genre && genre !== row.fields.genre ? genre : row.fields.genre;
@@ -1075,8 +1087,15 @@ export default function LibraryPage() {
           if (matchGen.current !== generation) return;
           current = rowsRef.current.find((row) => row.id === track.id) ?? current;
           const discogsFailed = Boolean(decision.lookupFailed || decision.genreLookupFailed);
+          const discogsEmpty = decision.discogsEmpty === true;
           const heard = needsGenre
-            ? await resolveRowGenre(null, decision.genre ?? '', discogsFailed)
+            ? await resolveRowGenre(
+                await bytesForGenreModel(current, discogsEmpty, discogsFailed),
+                decision.genre ?? '',
+                discogsFailed,
+                undefined,
+                discogsEmpty,
+              )
             : { genre: decision.genre ?? '', genreFailed: discogsFailed };
           if (matchGen.current !== generation) return;
           current = rowsRef.current.find((row) => row.id === track.id) ?? current;
@@ -1626,7 +1645,14 @@ export default function LibraryPage() {
         const decision = await resolveDiscogsTrack(matchInput(row, shared));
         if (matchGen.current !== gen) return;
         const discogsFailed = Boolean(decision.lookupFailed || decision.genreLookupFailed);
-        const heard = await resolveRowGenre(null, decision.genre ?? '', discogsFailed);
+        const discogsEmpty = decision.discogsEmpty === true;
+        const heard = await resolveRowGenre(
+          await bytesForGenreModel(row, discogsEmpty, discogsFailed),
+          decision.genre ?? '',
+          discogsFailed,
+          undefined,
+          discogsEmpty,
+        );
         if (matchGen.current !== gen) return;
         const genreLabel = !heard.genreFailed && heard.genre && heard.genre !== row.fields.genre ? heard.genre : '';
         const cover = !discogsFailed && decision.cover ? decision.cover : '';

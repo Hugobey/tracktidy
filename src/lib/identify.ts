@@ -38,6 +38,8 @@ export type NameDecision = ParsedName & {
   genreLookupFailed?: boolean;
   /** Dropdown genre taken from the Discogs style list. */
   genre?: string;
+  /** Discogs answered and the style list was empty. The audio model may fill the genre. */
+  discogsEmpty?: boolean;
 };
 
 export type MatchCounts = {
@@ -716,7 +718,7 @@ export async function resolveDiscogsTrack(
         };
         if (genre) next.genre = genre;
         if (loose.album && loose.album !== (next.album ?? '').trim()) next.album = loose.album;
-        return { ...next, cover: loose.cover ?? '' };
+        return { ...next, cover: loose.cover ?? '', discogsEmpty: (loose.styles ?? []).length === 0 };
       }
     } catch {
       return { ...named, outcome: 'matched', lookupFailed: true, genreLookupFailed: true, albumLookupFailed: true, cover: '' };
@@ -737,7 +739,7 @@ export async function resolveDiscogsTrack(
     const choice = genreChoice(found.styles);
     const genre = choice.specific || choice.broad || named.genre;
     const album = (found.album ?? '').trim();
-    const next: NameDecision = { ...named, lookupFailed: false };
+    const next: NameDecision = { ...named, lookupFailed: false, discogsEmpty: (found.styles ?? []).length === 0 };
     if (genre) next.genre = genre;
     if (album && album !== (next.album ?? '').trim()) {
       next.album = album;

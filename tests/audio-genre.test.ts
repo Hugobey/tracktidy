@@ -23,31 +23,78 @@ describe('audio genre model', () => {
     expect(genreFromAudioLabels([{ label: 'Electronic---House', score: 0.07 }])).toBe('');
   });
 
-  it('keeps the Discogs genre when the model is not installed', async () => {
-    const decision = await resolveRowGenre(new ArrayBuffer(8), 'House', false, async () => ({
-      genre: '',
-      lookupFailed: false,
-      unavailable: true,
-    }));
+  it('keeps the file genre when Discogs is empty and the model is not installed', async () => {
+    const decision = await resolveRowGenre(
+      new ArrayBuffer(8),
+      'House',
+      false,
+      async () => ({
+        genre: '',
+        lookupFailed: false,
+        unavailable: true,
+      }),
+      true,
+    );
     expect(decision).toEqual({ genre: 'House', genreFailed: false });
   });
 
-  it('uses the model when it hears a dropdown genre', async () => {
-    const decision = await resolveRowGenre(new ArrayBuffer(8), '', true, async () => ({
-      genre: 'Trance',
-      lookupFailed: false,
-      unavailable: false,
-    }));
+  it('uses the model when Discogs returns an empty style list', async () => {
+    const decision = await resolveRowGenre(
+      new ArrayBuffer(8),
+      '',
+      false,
+      async () => ({
+        genre: 'Trance',
+        lookupFailed: false,
+        unavailable: false,
+      }),
+      true,
+    );
     expect(decision).toEqual({ genre: 'Trance', genreFailed: false });
   });
 
-  it('does not call the model when the file is not in the crate', async () => {
+  it('does not call the model when Discogs already returned a style', async () => {
     let called = false;
-    const decision = await resolveRowGenre(null, 'Techno', false, async () => {
+    const decision = await resolveRowGenre(new ArrayBuffer(8), 'House', false, async () => {
       called = true;
       return { genre: 'Trance', lookupFailed: false, unavailable: false };
     });
     expect(called).toBe(false);
-    expect(decision).toEqual({ genre: 'Techno', genreFailed: false });
+    expect(decision).toEqual({ genre: 'House', genreFailed: false });
+  });
+
+  it('does not call the model when Discogs is busy', async () => {
+    let called = false;
+    const decision = await resolveRowGenre(new ArrayBuffer(8), '', true, async () => {
+      called = true;
+      return { genre: 'Trance', lookupFailed: false, unavailable: false };
+    }, true);
+    expect(called).toBe(false);
+    expect(decision).toEqual({ genre: '', genreFailed: true });
+  });
+
+  it('retries later when the model fails on an empty Discogs list', async () => {
+    const decision = await resolveRowGenre(
+      new ArrayBuffer(8),
+      '',
+      false,
+      async () => ({
+        genre: '',
+        lookupFailed: true,
+        unavailable: false,
+      }),
+      true,
+    );
+    expect(decision).toEqual({ genre: '', genreFailed: true });
+  });
+
+  it('does not call the model when the file is not in the crate', async () => {
+    let called = false;
+    const decision = await resolveRowGenre(null, '', false, async () => {
+      called = true;
+      return { genre: 'Trance', lookupFailed: false, unavailable: false };
+    }, true);
+    expect(called).toBe(false);
+    expect(decision).toEqual({ genre: '', genreFailed: false });
   });
 });

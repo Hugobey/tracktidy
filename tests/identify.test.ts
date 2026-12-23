@@ -1259,6 +1259,30 @@ describe('Discogs catalog', () => {
       genre: 'House',
     });
   });
+
+  it('marks an empty Discogs style list so the audio model can fill the genre', async () => {
+    const empty = await resolveDiscogsTrack(
+      { sourceName: 'Chiodan - Late.mp3', artist: 'Chiodan', title: 'Late' },
+      { discogs: async () => ({ styles: [], album: '', cover: '', lookupFailed: false }) },
+    );
+    expect(empty.discogsEmpty).toBe(true);
+    expect(empty.genre).toBeUndefined();
+    expect(empty.lookupFailed).toBe(false);
+
+    const listed = await resolveDiscogsTrack(
+      { sourceName: 'Kavinsky - Nightcall.mp3', artist: 'Kavinsky', title: 'Nightcall' },
+      { discogs: async () => ({ styles: ['House'], album: 'Outrun', cover: '', lookupFailed: false }) },
+    );
+    expect(listed.discogsEmpty).toBe(false);
+    expect(listed.genre).toBe('House');
+
+    const busy = await resolveDiscogsTrack(
+      { sourceName: 'Larry Latenight - After Hours.mp3', artist: 'Larry Latenight', title: 'After Hours' },
+      { discogs: async () => ({ styles: [], lookupFailed: true }) },
+    );
+    expect(busy.discogsEmpty).toBeUndefined();
+    expect(busy.lookupFailed).toBe(true);
+  });
 });
 
 describe('match summary', () => {
