@@ -433,6 +433,35 @@ export function TrackSessionProvider({ children }: { children: ReactNode }) {
     const held = workspaceRef.current.trackById(input.id);
     const file = held?.file && held.file.size > 0 ? held.file : input.file;
     sourceFileRef.current = file;
+    // Publish the editor before reading bytes. Otherwise /app has no track yet and sends the click back to the upload page.
+    workspaceRef.current.openTrack(input.id);
+    const opening: TrackState = {
+      name: input.sourceName,
+      size: file.size,
+      buffer: new ArrayBuffer(0),
+      file,
+      fileFields: { ...input.original },
+      fields: { ...(held ? fieldsFromMetadata(held.currentMetadata) : input.fields) },
+      remixFrame: input.remixFrame,
+      technical: { duration: null, bitrate: null, sampleRate: null, channels: null },
+      kept: [],
+      coverUrl: held?.coverUrl ?? null,
+      coverBytes: null,
+      coverMime: null,
+      embeddedCover: null,
+      hadCover: Boolean(held?.coverUrl),
+      coverFrom: held?.coverUrl ? 'file' : null,
+      coverChanged: false,
+      plan: { canPatch: true, hasV1: false, notice: null },
+      fallback: input.fallback,
+      peaks: held?.waveformPeaks ?? null,
+      waveformError: null,
+      analysis: emptyAnalysis(),
+    };
+    trackRef.current = opening;
+    setTrack(opening);
+    setPhase('edit');
+    setFromLibrary(true);
     let buffer: ArrayBuffer;
     try {
       buffer = file.size > 0 ? await file.arrayBuffer() : new ArrayBuffer(0);
@@ -488,7 +517,7 @@ export function TrackSessionProvider({ children }: { children: ReactNode }) {
     let remixFrame = input.remixFrame;
     let fallback = input.fallback;
     try {
-      const parsed = await lib.readTrack(file, { filename: input.sourceName });
+      const parsed = await lib.readTrack(file, { filename: input.sourceName, duration: false });
       coverUrl = parsed.coverUrl;
       coverBytes = parsed.cover?.data ?? null;
       coverMime = parsed.cover?.mime ?? null;

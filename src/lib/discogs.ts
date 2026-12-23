@@ -31,7 +31,15 @@ export function createDiscogsQueue(gapMs: number) {
 }
 
 const DISCOGS_GAP_MS = 1100;
+const DISCOGS_FETCH_MS = 45000;
 const enqueueDiscogs = createDiscogsQueue(import.meta.env.VITEST ? 0 : DISCOGS_GAP_MS);
+
+function discogsRequest(): RequestInit {
+  if (typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function') {
+    return { signal: AbortSignal.timeout(DISCOGS_FETCH_MS) };
+  }
+  return {};
+}
 
 /** Browser path for a Discogs image. Anything else is refused so the page never fetches i.discogs.com. */
 export function discogsCoverSrc(remote: string): string {
@@ -54,7 +62,7 @@ export async function lookupDiscogsRelease(artist: string, title: string): Promi
   return enqueueDiscogs(async () => {
     try {
       const params = new URLSearchParams({ artist: name, title: song });
-      const response = await fetch(`/api/discogs-genre?${params}`);
+      const response = await fetch(`/api/discogs-genre?${params}`, discogsRequest());
       if (response.status === 429 || response.status >= 500) return { ...empty, lookupFailed: true };
       if (!response.ok) return { ...empty, lookupFailed: true };
       const body: unknown = await response.json();
@@ -80,7 +88,7 @@ export async function lookupDiscogsFile(file: string): Promise<DiscogsFileHit> {
   return enqueueDiscogs(async () => {
     try {
       const params = new URLSearchParams({ file: name });
-      const response = await fetch(`/api/discogs-genre?${params}`);
+      const response = await fetch(`/api/discogs-genre?${params}`, discogsRequest());
       if (response.status === 429 || response.status >= 500) return { ...empty, lookupFailed: true };
       if (!response.ok) return { ...empty, lookupFailed: true };
       const body: unknown = await response.json();

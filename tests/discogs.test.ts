@@ -92,13 +92,73 @@ describe('Discogs genre lookup', () => {
     expect(result.body.styles).toEqual(['Dance-pop', 'Electronic']);
   });
 
-  it('asks Discogs once when the exact title already has a style', async () => {
+  it('asks Discogs once when the exact title already has a style and an album', async () => {
+    let calls = 0;
+    const result = await handleDiscogsGenre('Kavinsky', 'Nightcall (Original Mix)', 'token-test', () => {
+      calls += 1;
+      return Promise.resolve(
+        jsonResponse({
+          results: [
+            {
+              title: 'Kavinsky - Outrun',
+              format: ['CD', 'Album'],
+              style: ['House'],
+              cover_image: 'https://i.discogs.com/outrun.jpg',
+            },
+          ],
+        }),
+      );
+    });
+    expect(calls).toBe(1);
+    expect(result.body.album).toBe('Outrun');
+    expect(result.body.cover).toBe('https://i.discogs.com/outrun.jpg');
+  });
+
+  it('keeps looking for the studio album when a mix only has a style', async () => {
+    const tracks: string[] = [];
+    const result = await handleDiscogsGenre('Romanthony', 'Bring U Up (PBR Streetgang Remix)', 'token-test', (input) => {
+      const track = new URL(String(input)).searchParams.get('track') ?? '';
+      tracks.push(track);
+      if (track === 'Bring U Up') {
+        return Promise.resolve(
+          jsonResponse({
+            results: [
+              {
+                title: 'Romanthony - R.Hide In Plain Site',
+                format: ['CD', 'Album'],
+                style: ['Deep House'],
+                cover_image: 'https://i.discogs.com/rhide.jpg',
+              },
+            ],
+          }),
+        );
+      }
+      return Promise.resolve(
+        jsonResponse({
+          results: [
+            {
+              title: 'Romanthony - Bring U Up',
+              format: ['12"', 'Single'],
+              style: ['House', 'Deep House'],
+              cover_image: 'https://i.discogs.com/single.jpg',
+            },
+          ],
+        }),
+      );
+    });
+    expect(tracks).toEqual(['Bring U Up (PBR Streetgang Remix)', 'Bring U Up']);
+    expect(result.body.styles).toEqual(['House', 'Deep House']);
+    expect(result.body.album).toBe('R.Hide In Plain Site');
+    expect(result.body.cover).toBe('https://i.discogs.com/rhide.jpg');
+  });
+
+  it('does not stop on a style when the studio album is still missing', async () => {
     let calls = 0;
     await handleDiscogsGenre('Kavinsky', 'Nightcall (Original Mix)', 'token-test', () => {
       calls += 1;
       return Promise.resolve(jsonResponse({ results: [{ style: ['House'] }] }));
     });
-    expect(calls).toBe(1);
+    expect(calls).toBe(2);
     expect(discogsQueries('Kavinsky', 'Nightcall (Original Mix)')).toEqual([
       ['Kavinsky', 'Nightcall (Original Mix)'],
       ['Kavinsky', 'Nightcall'],

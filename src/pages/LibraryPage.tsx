@@ -431,6 +431,9 @@ export default function LibraryPage() {
   const albumHold = useRef(0);
   const albumRetry = useRef<number | null>(null);
   const albumTries = useRef(new Map<string, number>());
+  /** Empty albums asked once on this page load, after a pass that stopped before the studio album. */
+  const albumAsked = useRef(new Set<string>());
+  const artRetry = useRef<number | null>(null);
   const matchChain = useRef(Promise.resolve());
   const matchJobRef = useRef<{ done: number; total: number } | null>(null);
   const scheduleMatchRef = useRef<() => void>(() => undefined);
@@ -797,8 +800,20 @@ export default function LibraryPage() {
     artGen.current += 1;
     artQueued.current.clear();
     artJobs.current = 0;
+    if (artRetry.current !== null) {
+      window.clearTimeout(artRetry.current);
+      artRetry.current = null;
+    }
     setArtBusy(false);
     setArtFinished(new Set());
+  }
+
+  function armArtRetry() {
+    if (artRetry.current !== null) return;
+    artRetry.current = window.setTimeout(() => {
+      artRetry.current = null;
+      scheduleArtRef.current();
+    }, 60000);
   }
 
   /** Cover lookup for loaded tracks that have an artist and a title but no picture. */
@@ -842,6 +857,7 @@ export default function LibraryPage() {
           continue;
         }
         let url: string | null = null;
+        let artworkFailed = false;
         try {
           const hits = await searchDiscogsArtwork({
             artist,
@@ -851,6 +867,7 @@ export default function LibraryPage() {
           });
           url = hits[0]?.thumbUrl ?? null;
         } catch {
+          artworkFailed = true;
           url = null;
         }
         if (artGen.current !== generation || run.current !== crateRun) {
@@ -859,6 +876,10 @@ export default function LibraryPage() {
         }
         const current = rowsRef.current.find((row) => row.id === track.id) ?? latest;
         release(track.id);
+        if (artworkFailed) {
+          armArtRetry();
+          continue;
+        }
         rememberArtwork(artworkLookupKey(track.id, artist, title));
         const sameName = current.fields.artist.trim() === artist && current.fields.title.trim() === title;
         if (!url || !sameName || current.coverUrl || workspaceRef.current.trackById(current.id)?.coverRemoved) continue;
@@ -933,13 +954,14 @@ export default function LibraryPage() {
       const nameHeld = Date.now() < albumHold.current;
       const genreHeld = Date.now() < genreHold.current;
       const wantName = trackNeedsNameMatch(row);
+      const wantAlbum = !row.fields.album.trim() && !albumAsked.current.has(row.id);
       const wantGenre =
         trackNeedsGenre(row) && !genreDone.current.has(row.id) && !genreCooling.current.has(row.id);
-      if ((wantName && !nameHeld) || (wantGenre && !genreHeld)) {
+      if ((wantName && !nameHeld) || (wantGenre && !genreHeld) || (wantAlbum && !nameHeld)) {
         if (!matchQueued.current.has(row.id)) pending.push(row);
         continue;
       }
-      if (wantName || (trackNeedsGenre(row) && !genreDone.current.has(row.id))) {
+      if (wantName || wantAlbum || (trackNeedsGenre(row) && !genreDone.current.has(row.id))) {
         waiting += 1;
         continue;
       }
@@ -1034,6 +1056,9 @@ export default function LibraryPage() {
           const latest = rowsRef.current.find((row) => row.id === track.id);
           matchQueued.current.delete(track.id);
           const needsName = Boolean(latest && trackNeedsNameMatch(latest) && Date.now() >= albumHold.current);
+          const needsAlbum = Boolean(
+            latest && !latest.fields.album.trim() && !albumAsked.current.has(latest.id) && Date.now() >= albumHold.current,
+          );
           const needsGenre = Boolean(
             latest &&
               trackNeedsGenre(latest) &&
@@ -1041,7 +1066,7 @@ export default function LibraryPage() {
               !genreCooling.current.has(latest.id) &&
               Date.now() >= genreHold.current,
           );
-          if (!latest || (!needsName && !needsGenre)) {
+          if (!latest || (!needsName && !needsGenre && !needsAlbum)) {
             publishMatchProgress(true);
             continue;
           }
@@ -1070,7 +1095,15 @@ export default function LibraryPage() {
               next = withMatchedName(next, { ...decision, genre: next.fields.genre }, albumDone);
             }
           }
+          if (!discogsFailed && decision.album && decision.album !== next.fields.album) {
+            next = {
+              ...next,
+              fields: { ...next.fields, album: decision.album },
+              cleaned: { ...next.cleaned, album: decision.album },
+            };
+          }
           if (!discogsFailed && decision.cover && !next.coverUrl) next = { ...next, coverUrl: decision.cover };
+          if (!discogsFailed && (needsAlbum || needsName)) albumAsked.current.add(current.id);
           if (next !== current) {
             setRows(rowsRef.current.map((row) => (row.id === next.id ? next : row)));
           }
@@ -1378,6 +1411,7 @@ export default function LibraryPage() {
   useEffect(() => () => {
     if (albumRetry.current !== null) window.clearTimeout(albumRetry.current);
     if (genreRetry.current !== null) window.clearTimeout(genreRetry.current);
+    if (artRetry.current !== null) window.clearTimeout(artRetry.current);
   }, []);
 
   useEffect(() => {
@@ -1612,8 +1646,10 @@ export default function LibraryPage() {
         if (genreLabel || genreSettled(decision)) genreReady.add(row.id);
         const patch: { artist?: string; title?: string; album?: string; genre?: string } = {};
         if (decision.outcome === 'unsplit') counts.unsplit += 1;
-        else if (decision.outcome === 'unchanged') counts.unchanged += 1;
-        else {
+        else if (decision.outcome === 'unchanged') {
+          counts.unchanged += 1;
+          if (decision.album && decision.album !== row.fields.album) patch.album = decision.album;
+        } else {
           counts.matched += 1;
           if (decision.outcome === 'confirmed') counts.confirmed += 1;
           if (decision.artist !== row.fields.artist) patch.artist = decision.artist;

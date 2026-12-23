@@ -25,7 +25,8 @@ const paceDiscogs = process.env.VITEST ? () => Promise.resolve() : createDiscogs
 
 async function discogsSearch(fetchImpl, params, headers) {
   await paceDiscogs();
-  return fetchImpl(`https://api.discogs.com/database/search?${params}`, { headers });
+  const signal = typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function' ? AbortSignal.timeout(12000) : undefined;
+  return fetchImpl(`https://api.discogs.com/database/search?${params}`, signal ? { headers, signal } : { headers });
 }
 
 /** Style names first, then the broader Discogs genre, in result order. */
@@ -317,8 +318,19 @@ export async function handleDiscogsGenre(artistRaw, titleRaw, token, fetchImpl =
     try {
       const payload = await response.json();
       const catalog = discogsCatalog(payload, name);
-      last = { status: 200, body: catalog };
-      if (catalog.styles.length > 0) return last;
+      // A remix search often has a style and no studio album. Keep that style and
+      // ask the plain title before giving up on the album and its cover.
+      if (!last.body.styles.length) {
+        last = { status: 200, body: catalog };
+      } else if (!last.body.album && catalog.album) {
+        last = {
+          status: 200,
+          body: { styles: last.body.styles, album: catalog.album, cover: catalog.cover || last.body.cover },
+        };
+      } else if (!last.body.cover && catalog.cover) {
+        last = { status: 200, body: { ...last.body, cover: catalog.cover } };
+      }
+      if (last.body.styles.length > 0 && last.body.album) return last;
     } catch {
       return { status: 502, body: { styles: [], error: 'Discogs did not return a genre.' } };
     }

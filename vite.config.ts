@@ -120,17 +120,25 @@ function stripeDevApi(secret: string, paymentLink: string, discogsToken: string)
             return;
           }
           const src = new URL(raw, 'http://127.0.0.1').searchParams.get('src');
-          void handleDiscogsCover(src).then((result) => {
-            res.statusCode = result.status;
-            res.setHeader('Cache-Control', result.status === 200 ? 'public, max-age=86400' : 'no-store');
-            if (result.status !== 200 || !result.body) {
+          void handleDiscogsCover(src)
+            .then((result) => {
+              res.statusCode = result.status;
+              res.setHeader('Cache-Control', result.status === 200 ? 'public, max-age=86400' : 'no-store');
+              if (result.status !== 200 || !result.body) {
+                res.setHeader('Content-Type', 'application/json');
+                res.end(JSON.stringify({ error: 'That cover could not be loaded.' }));
+                return;
+              }
+              res.setHeader('Content-Type', result.type);
+              res.end(Buffer.from(result.body));
+            })
+            .catch(() => {
+              if (res.writableEnded) return;
+              res.statusCode = 502;
               res.setHeader('Content-Type', 'application/json');
+              res.setHeader('Cache-Control', 'no-store');
               res.end(JSON.stringify({ error: 'That cover could not be loaded.' }));
-              return;
-            }
-            res.setHeader('Content-Type', result.type);
-            res.end(Buffer.from(result.body));
-          });
+            });
           return;
         }
         if (raw.startsWith('/api/audio-genre')) {
@@ -167,12 +175,20 @@ function stripeDevApi(secret: string, paymentLink: string, discogsToken: string)
           const pending = file
             ? handleDiscogsFile(file, discogsToken)
             : handleDiscogsGenre(params.get('artist'), params.get('title'), discogsToken);
-          void pending.then((result) => {
-            res.statusCode = result.status;
-            res.setHeader('Content-Type', 'application/json');
-            res.setHeader('Cache-Control', 'no-store');
-            res.end(JSON.stringify(result.body));
-          });
+          void pending
+            .then((result) => {
+              res.statusCode = result.status;
+              res.setHeader('Content-Type', 'application/json');
+              res.setHeader('Cache-Control', 'no-store');
+              res.end(JSON.stringify(result.body));
+            })
+            .catch(() => {
+              if (res.writableEnded) return;
+              res.statusCode = 502;
+              res.setHeader('Content-Type', 'application/json');
+              res.setHeader('Cache-Control', 'no-store');
+              res.end(JSON.stringify({ styles: [], error: 'Discogs could not be reached. Try again.' }));
+            });
           return;
         }
         if (raw.startsWith('/api/confirm-checkout')) {
