@@ -144,6 +144,20 @@ export function matchRetryDelay(failures: number): number | null {
   return MATCH_RETRY_WAITS[failures - 1] ?? MATCH_RETRY_WAITS[MATCH_RETRY_WAITS.length - 1] ?? null;
 }
 
+/** Empty genre cells are walked again after the first pass. A 429 still uses the crate-wide wait. */
+export const BLANK_FILL_LIMIT = 3;
+
+const BLANK_FILL_WAITS = [15000, 45000];
+
+/**
+ * Wait before filling a genre cell that is still empty.
+ * `passes` is how many finished lookups left it blank. Null means leave it.
+ */
+export function blankFillDelay(passes: number): number | null {
+  if (!Number.isFinite(passes) || passes < 1 || passes >= BLANK_FILL_LIMIT) return null;
+  return BLANK_FILL_WAITS[passes - 1] ?? null;
+}
+
 export type MatchStepState = 'idle' | 'active' | 'done';
 export type CrateStepState = MatchStepState | 'warn';
 

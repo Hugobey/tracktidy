@@ -32,6 +32,7 @@ import {
   libraryPageTake,
   ALBUM_LOOKUP,
   albumIsDownloadFolder,
+  blankFillDelay,
   matchNamesStep,
   matchRetryDelay,
   sharedAlbumKeys,
@@ -399,7 +400,7 @@ export default function LibraryPage() {
   const run = useRef(0);
   const rowsRef = useRef<LibraryTrack[]>(rows);
   const rowsEpoch = useRef(0);
-  /** Discogs finished for this page load, including a real answer with no fitting style. */
+  /** Genre cell closed for this page load. An empty cell stays open until the later passes run out. */
   const genreDone = useRef(new Set<string>());
   /** Discogs failed. Kept out of the queue until the backoff timer fires. */
   const genreCooling = useRef(new Set<string>());
@@ -450,6 +451,8 @@ export default function LibraryPage() {
   const albumAsked = useRef(new Set<string>());
   /** Dropped lookups for this page load. The row stays open until these run out. */
   const matchAttempts = useRef(new Map<string, number>());
+  /** Finished lookups that left the genre cell empty. */
+  const blankPasses = useRef(new Map<string, number>());
   /** Earliest time a dropped row may be asked again. */
   const matchNotBefore = useRef(new Map<string, number>());
   const matchRetryTimer = useRef<number | null>(null);
@@ -977,6 +980,7 @@ export default function LibraryPage() {
 
   function clearMatchRetries() {
     matchAttempts.current.clear();
+    blankPasses.current.clear();
     matchNotBefore.current.clear();
     if (matchRetryTimer.current !== null) {
       window.clearTimeout(matchRetryTimer.current);
@@ -1130,7 +1134,7 @@ export default function LibraryPage() {
     return false;
   }
 
-  /** Discogs, iTunes, Deezer, and Last.fm fill the album, the genre, and the cover. A dropped lookup is asked again. Only a 429 waits a minute. */
+  /** Discogs, iTunes, Deezer, and Last.fm fill the album, the genre, and the cover. A dropped lookup is asked again. An empty genre is walked again after the crate moves on. Only a 429 waits a minute. */
   function scheduleMatchNames() {
     if (!hydratedRef.current || kindRef.current !== 'files') return;
     if (draining.current) return;
@@ -1176,12 +1180,7 @@ export default function LibraryPage() {
           const failures = transportFailed ? (matchAttempts.current.get(current.id) ?? 0) + 1 : 0;
           if (transportFailed) matchAttempts.current.set(current.id, failures);
           else matchAttempts.current.delete(current.id);
-          const retryIn = transportFailed ? matchRetryDelay(failures) : null;
-          const willRetry = retryIn !== null;
-          if (willRetry) {
-            matchNotBefore.current.set(current.id, Date.now() + retryIn);
-            armMatchRetry();
-          } else matchNotBefore.current.delete(current.id);
+          const transportRetry = transportFailed && matchRetryDelay(failures) !== null;
           const discogsEmpty = decision.discogsEmpty === true;
           const heard = needsGenre
             ? await resolveRowGenre(
@@ -1194,15 +1193,37 @@ export default function LibraryPage() {
             : { genre: decision.genre ?? '', genreFailed: discogsFailed };
           if (matchGen.current !== generation) return;
           current = rowsRef.current.find((row) => row.id === track.id) ?? current;
-          if (needsGenre) {
-            if (discogsBusy) noteGenreMiss(current.id);
-            else if (!willRetry) genreDone.current.add(current.id);
-          }
+          const foundGenre = !heard.genreFailed && heard.genre ? heard.genre : '';
           let next = current;
-          if (needsGenre && !willRetry && !heard.genreFailed && heard.genre && heard.genre !== next.fields.genre) {
-            next = withGenre(next, heard.genre, true);
+          // A later pass can still be marked done while the cell is empty. Keep a genre that just arrived.
+          if (foundGenre && trackNeedsGenre(next) && foundGenre !== next.fields.genre) {
+            const settled = !trackNeedsGenre({
+              ...next,
+              failed: false,
+              skeleton: false,
+              fields: { ...next.fields, genre: foundGenre },
+            });
+            next = withGenre(next, foundGenre, settled);
           }
-          if (needsName && !willRetry) {
+          let later: number | null = null;
+          if (!discogsBusy && !transportRetry && trackNeedsGenre(next)) {
+            const passes = (blankPasses.current.get(next.id) ?? 0) + 1;
+            blankPasses.current.set(next.id, passes);
+            later = blankFillDelay(passes);
+          } else if (!trackNeedsGenre(next)) {
+            blankPasses.current.delete(next.id);
+          }
+          const wait = transportRetry ? matchRetryDelay(failures) : later;
+          if (wait !== null) {
+            matchNotBefore.current.set(next.id, Date.now() + wait);
+            armMatchRetry();
+          } else matchNotBefore.current.delete(next.id);
+          if (discogsBusy) {
+            if (trackNeedsGenre(next)) noteGenreMiss(next.id);
+          } else if (!transportRetry && later === null && (needsGenre || trackNeedsGenre(current))) {
+            genreDone.current.add(next.id);
+          }
+          if (needsName && !transportRetry) {
             const nameMissed = discogsBusy && (decision.lookupFailed || decision.albumLookupFailed === true);
             const albumDone = noteAlbumAttempt(current.id, nameMissed);
             if (trackNeedsNameMatch(current)) {
@@ -1221,7 +1242,7 @@ export default function LibraryPage() {
             next = withCover(next, picture);
             rememberArtwork(artworkLookupKey(current.id, next.fields.artist, next.fields.title));
           }
-          if (!willRetry && !(discogsFailed && discogsBusy) && (needsAlbum || needsName)) albumAsked.current.add(current.id);
+          if (!transportRetry && !(discogsFailed && discogsBusy) && (needsAlbum || needsName)) albumAsked.current.add(current.id);
           if (next !== current) {
             setRows(rowsRef.current.map((row) => (row.id === next.id ? next : row)));
           }
