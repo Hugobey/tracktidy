@@ -324,7 +324,7 @@ async function readLibraryFile(file: File): Promise<LibraryTrack | string> {
   try {
     const rejected = await rejectionForFile(file);
     if (rejected) return 'skip';
-    const parsed = await readTrack(file, { filename: file.name });
+    const parsed = await readTrack(file, { filename: file.name, duration: false });
     const original = { ...parsed.fields };
     const cleaned = autoCleanFields(original);
     cleaned.genre = parsed.fields.genre;
@@ -619,89 +619,106 @@ export default function LibraryPage() {
     }
   }
 
+  function stopAnalysing(trackId: string, failed: boolean) {
+    setRows((current) => {
+      const next = current.map((row) =>
+        row.id === trackId ? { ...row, analysing: false, scanning: false, skeleton: false, failed: failed || row.failed } : row,
+      );
+      rowsRef.current = next;
+      return next;
+    });
+  }
+
   async function enrich(tracks: LibraryTrack[], alive: () => boolean = () => true) {
     for (const track of tracks) {
+      if (!alive()) return;
       const source = trackAudio(track);
-      if (!alive() || !source || failedWaves.current.has(track.id) || stops.current.has(track.id)) continue;
-      const holder = rowsRef.current.find((row) => row.id === track.id);
-      const coverKeptOff = workspace.trackById(track.id)?.coverRemoved ?? false;
-      if (holder && !holder.coverUrl && !coverKeptOff) {
-        try {
-          const parsed = await readTrack(source, { filename: track.sourceName });
-          if (parsed.coverUrl) {
-            setRows((current) => {
-              const next = current.map((row) => (row.id === track.id && !row.coverUrl ? { ...row, coverUrl: parsed.coverUrl } : row));
-              rowsRef.current = next;
-              return next;
-            });
-          }
-        } catch {
-          /* The row can stay without a thumbnail. */
-        }
+      if (!source || failedWaves.current.has(track.id) || stops.current.has(track.id)) {
+        if (!source) stopAnalysing(track.id, false);
+        continue;
       }
-      if (!alive()) return;
-      const audio = await readWaveAudio(await source.arrayBuffer());
-      if (!alive()) return;
-      if (!audio || stops.current.has(track.id)) {
-        failedWaves.current.add(track.id);
+      try {
+        const bytes = await withTimeout(source.arrayBuffer(), 20000, `${track.sourceName} could not be read.`);
+        if (!alive()) return;
+        const audio = await readWaveAudio(bytes);
+        if (!alive()) return;
+        if (!audio || stops.current.has(track.id)) {
+          failedWaves.current.add(track.id);
+          stopAnalysing(track.id, true);
+          continue;
+        }
+        const bands = frequencyBands(audio, WAVE_BARS);
+        // The Clean mark stops as soon as the waveform exists. Tempo and key fill in after that.
         setRows((current) => {
           const next = current.map((row) =>
-            row.id === track.id ? { ...row, analysing: false, scanning: false, skeleton: false, failed: true } : row,
+            row.id === track.id ? { ...row, bands, analysing: false, scanning: false, skeleton: false, failed: false } : row,
           );
           rowsRef.current = next;
           return next;
         });
-        continue;
-      }
-      const bands = frequencyBands(audio, WAVE_BARS);
-      let bpm = '';
-      let key = '';
-      const latest = rowsRef.current.find((row) => row.id === track.id);
-      if (latest && !latest.fields.bpm.trim()) {
-        try {
-          bpm = (await detectBpm(audio, 12000)).bpm;
-        } catch {
-          bpm = '';
-        }
-      }
-      if (!alive()) return;
-      if (latest && !latest.fields.key.trim()) {
-        try {
-          key = (await detectKey(audio, 12000)).camelot;
-        } catch {
-          key = '';
-        }
-      }
-      if (!alive()) return;
-      setRows((current) => {
-        const next = current.map((row) => {
-          if (row.id !== track.id) return row;
-          const fields = { ...row.fields };
-          const cleaned = { ...row.cleaned };
-          if (!fields.bpm.trim() && bpm) {
-            fields.bpm = bpm;
-            cleaned.bpm = bpm;
+        let bpm = '';
+        let key = '';
+        const latest = rowsRef.current.find((row) => row.id === track.id);
+        if (latest && !latest.fields.bpm.trim()) {
+          try {
+            bpm = (await detectBpm(audio, 12000)).bpm;
+          } catch {
+            bpm = '';
           }
-          if (!fields.key.trim() && key) {
-            fields.key = key;
-            cleaned.key = key;
+        }
+        if (!alive()) return;
+        if (latest && !latest.fields.key.trim()) {
+          try {
+            key = (await detectKey(audio, 12000)).camelot;
+          } catch {
+            key = '';
           }
-          if (stops.current.has(track.id)) return { ...row, analysing: false, scanning: false, skeleton: false, failed: true };
-          return {
-            ...row,
-            file: trackAudio(row) ?? track.file,
-            coverUrl: row.coverUrl ?? track.coverUrl,
-            fields,
-            cleaned,
-            bands,
-            analysing: false,
-            scanning: false,
-            failed: false,
-          };
-        });
-        rowsRef.current = next;
-        return next;
-      });
+        }
+        if (!alive()) return;
+        if (bpm || key) {
+          setRows((current) => {
+            const next = current.map((row) => {
+              if (row.id !== track.id) return row;
+              const fields = { ...row.fields };
+              const cleaned = { ...row.cleaned };
+              if (!fields.bpm.trim() && bpm) {
+                fields.bpm = bpm;
+                cleaned.bpm = bpm;
+              }
+              if (!fields.key.trim() && key) {
+                fields.key = key;
+                cleaned.key = key;
+              }
+              return { ...row, file: trackAudio(row) ?? track.file, fields, cleaned, bands: row.bands ?? bands };
+            });
+            rowsRef.current = next;
+            return next;
+          });
+        }
+        const holder = rowsRef.current.find((row) => row.id === track.id);
+        const coverKeptOff = workspace.trackById(track.id)?.coverRemoved ?? false;
+        if (holder && !holder.coverUrl && !coverKeptOff) {
+          try {
+            const parsed = await withTimeout(
+              readTrack(source, { filename: track.sourceName, duration: false }),
+              15000,
+              `${track.sourceName} artwork was not read.`,
+            );
+            if (parsed.coverUrl) {
+              setRows((current) => {
+                const next = current.map((row) => (row.id === track.id && !row.coverUrl ? { ...row, coverUrl: parsed.coverUrl } : row));
+                rowsRef.current = next;
+                return next;
+              });
+            }
+          } catch {
+            /* The row can stay without a thumbnail. */
+          }
+        }
+      } catch {
+        failedWaves.current.add(track.id);
+        stopAnalysing(track.id, true);
+      }
     }
   }
 
@@ -1315,7 +1332,7 @@ export default function LibraryPage() {
           if (!response.ok) continue;
           const bytes = await response.arrayBuffer();
           const file = new File([bytes], track.sourceName, { type: 'audio/mpeg' });
-          const parsed = await readTrack(file, { filename: track.sourceName });
+          const parsed = await readTrack(file, { filename: track.sourceName, duration: false });
           loaded.set(track.id, {
             file,
             remixFrame: parsed.remixFrame,

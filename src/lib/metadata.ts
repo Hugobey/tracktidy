@@ -92,11 +92,15 @@ export async function rejectionForFile(file: File): Promise<string | null> {
   return rejectionMessage(file.name, sample);
 }
 
-export async function readTrack(source: ArrayBuffer | Blob, hints: { filename?: string } = {}): Promise<ReadTrack> {
+export async function readTrack(
+  source: ArrayBuffer | Blob,
+  hints: { filename?: string; duration?: boolean } = {},
+): Promise<ReadTrack> {
   const blob = source instanceof Blob ? source : new Blob([source], { type: 'audio/mpeg' });
   const plan = await tagPlanFor(blob);
+  // A full duration scan reads every frame. The crate only needs the tags, so it passes duration: false.
   const metadata = await parseBlob(blob, {
-    duration: true,
+    duration: hints.duration !== false,
     skipPostHeaders: true,
   });
   const common = metadata.common;
