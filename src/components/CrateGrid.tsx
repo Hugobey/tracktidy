@@ -1,18 +1,18 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { applyTextCleanup, CRATE_LIMIT, crateTemplate, fieldChanged, tokensFromTemplate, type CrateToken } from '../lib/crate.ts';
 import { onCrateFiles, takeCrateFiles } from '../lib/crate-files.ts';
-import { zipTracks } from '../lib/crate-zip.ts';
+import { openCrateZip, storedBlob } from '../lib/crate-zip.ts';
 import { renderFilename } from '../lib/filename.ts';
 import { writeTrack, type ArtworkWrite } from '../lib/id3.ts';
-import { readTrack } from '../lib/metadata.ts';
-import { maxFileBytes, rejectionMessage } from '../lib/mp3.ts';
+import { readTrack, rejectionForFile } from '../lib/metadata.ts';
+import { maxFileBytes } from '../lib/mp3.ts';
 import { CRATE_OPEN_KEY, PRO_COPY } from '../lib/pro.ts';
 import type { FallbackPayload, TrackFields } from '../lib/types.ts';
 import { usePro } from './pro-context.ts';
 
 export type CrateLead = {
   name: string;
-  buffer: ArrayBuffer;
+  file: File;
   original: TrackFields;
   fields: TrackFields;
   remixFrame: 'TIT3' | 'TPE4';
@@ -23,7 +23,7 @@ export type CrateLead = {
 type ExtraRow = {
   id: string;
   sourceName: string;
-  buffer: ArrayBuffer;
+  file: File;
   original: TrackFields;
   fields: TrackFields;
   remixFrame: 'TIT3' | 'TPE4';
@@ -64,18 +64,17 @@ async function rowsFromFiles(files: File[], room: number, report: (message: stri
       continue;
     }
     try {
-      const buffer = await file.arrayBuffer();
-      const rejected = rejectionMessage(file.name, new Uint8Array(buffer));
+      const rejected = await rejectionForFile(file);
       if (rejected) {
         report(rejected);
         continue;
       }
-      const parsed = await readTrack(buffer, { filename: file.name });
+      const parsed = await readTrack(file, { filename: file.name });
       if (parsed.coverUrl) URL.revokeObjectURL(parsed.coverUrl);
       next.push({
         id: crypto.randomUUID(),
         sourceName: file.name,
-        buffer,
+        file,
         original: parsed.fields,
         fields: { ...parsed.fields },
         remixFrame: parsed.remixFrame,
@@ -152,40 +151,50 @@ export function CrateGrid({ lead, template, onLeadField, onTemplate }: Props) {
   }
 
   async function downloadZip() {
-    const files: { name: string; bytes: Uint8Array }[] = [];
     const leadName = renderFilename(template, lead.fields).file;
-    if (leadName) {
-      const written = writeTrack(lead.buffer, {
+    const entries: { name: string; file: File; fields: TrackFields; original: TrackFields; remixFrame: ExtraRow['remixFrame']; fallback: ExtraRow['fallback']; artwork: CrateLead['artwork'] }[] = [];
+    if (leadName && lead.file.size > 0) {
+      entries.push({
+        name: leadName,
+        file: lead.file,
         fields: lead.fields,
         original: lead.original,
         remixFrame: lead.remixFrame,
         fallback: lead.fallback,
         artwork: lead.artwork,
       });
-      files.push({ name: leadName, bytes: written.bytes });
     }
     for (const row of rows) {
       const name = renderFilename(template, row.fields).file;
-      if (!name) continue;
-      const written = writeTrack(row.buffer, {
+      if (!name || row.file.size === 0) continue;
+      entries.push({
+        name,
+        file: row.file,
         fields: row.fields,
         original: row.original,
         remixFrame: row.remixFrame,
         fallback: row.fallback,
         artwork: 'keep',
       });
-      files.push({ name, bytes: written.bytes });
     }
-    if (files.length === 0) {
+    if (entries.length === 0) {
       setNote('Add a filename token before downloading.');
       return;
     }
     setZipping(true);
     try {
-      const zipped = zipTracks(files);
-      const copy = new ArrayBuffer(zipped.byteLength);
-      new Uint8Array(copy).set(zipped);
-      const url = URL.createObjectURL(new Blob([copy], { type: 'application/zip' }));
+      const zip = openCrateZip();
+      for (const entry of entries) {
+        const written = writeTrack(await entry.file.arrayBuffer(), {
+          fields: entry.fields,
+          original: entry.original,
+          remixFrame: entry.remixFrame,
+          fallback: entry.fallback,
+          artwork: entry.artwork,
+        });
+        await zip.add(entry.name, storedBlob(written.bytes));
+      }
+      const url = URL.createObjectURL(await zip.close());
       const link = document.createElement('a');
       link.href = url;
       link.download = 'tracktidy-crate.zip';

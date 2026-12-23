@@ -11,7 +11,8 @@ export type LibraryTrack = {
   fields: TrackFields;
   cleaned: TrackFields;
   original: TrackFields;
-  buffer: ArrayBuffer | null;
+  /** The original MP3. Bytes stay in this file until one track is read. */
+  file: File | null;
   bands: WaveBand[] | null;
   analysing: boolean;
   coverUrl: string | null;
@@ -32,6 +33,12 @@ export type LibraryTrack = {
   /** Download folder name when the album tag was that folder. */
   folderLabel?: string;
 };
+
+/** A dropped MP3 that still has bytes to play, measure, or export. */
+export function trackAudio(row: { file?: File | null }): File | null {
+  const file = row.file;
+  return file && file.size > 0 ? file : null;
+}
 
 /** Tracks a free crate can edit. Rows after this stay in the crate, blurred. */
 export const FREE_LIBRARY_LIMIT = 5;

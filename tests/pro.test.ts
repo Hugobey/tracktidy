@@ -328,8 +328,8 @@ describe('crate editing', () => {
     expect(fieldChanged({ ...fields, genre: 'Techno' }, fields, 'genre')).toBe(true);
   });
 
-  it('packs a zip without re-encoding the audio bytes', () => {
-    const zipped = zipTracks([
+  it('packs a zip without re-encoding the audio bytes', async () => {
+    const zipped = await zipTracks([
       { name: 'a.mp3', bytes: new Uint8Array([1, 2, 3]) },
       { name: 'a.mp3', bytes: new Uint8Array([4]) },
     ]);

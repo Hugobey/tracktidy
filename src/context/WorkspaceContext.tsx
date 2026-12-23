@@ -37,7 +37,6 @@ type HistoryEntry = {
 export type EditorAdopt = {
   id: string;
   file: File | null;
-  buffer: ArrayBuffer;
   sourceName: string;
   fields: TrackFields;
   original: TrackFields;
@@ -93,7 +92,6 @@ function cloneTrack(track: CrateTrack): CrateTrack {
   return {
     ...track,
     file: track.file,
-    buffer: track.buffer,
     originalMetadata: cloneMetadata(track.originalMetadata),
     currentMetadata: cloneMetadata(track.currentMetadata),
     cleaned: cloneMetadata(track.cleaned),
@@ -133,7 +131,6 @@ function demoTracks(): CrateTrack[] {
       analysing: false,
       failed: false,
       enterDelay: 0,
-      buffer: null,
     };
   });
 }
@@ -274,7 +271,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       const coverUrl = coverRemoved ? null : row.coverUrl;
       return {
         id: row.id,
-        file: fileForTrack(existing, row.sourceName, row.buffer),
+        file: fileForTrack(existing, row.sourceName, row.file),
         sourceName: row.sourceName,
         originalMetadata: metadataFromFields(row.original, row.sourceName, null),
         currentMetadata: metadataFromFields(row.fields, filename, coverUrl),
@@ -291,7 +288,6 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         analysing: row.analysing,
         failed: row.failed,
         enterDelay: row.enterDelay,
-        buffer: row.buffer,
         namesMatched: row.namesMatched === true,
         albumMatched: row.albumMatched === true,
         albumLookup: typeof row.albumLookup === 'number' && row.albumLookup > 0 ? row.albumLookup : 0,
@@ -357,7 +353,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         ? input.file
         : existing && existing.file.size > 0
           ? existing.file
-          : new File([input.buffer], input.sourceName, { type: 'audio/mpeg' });
+          : input.file ?? existing?.file ?? new File([], input.sourceName, { type: 'audio/mpeg' });
     const filename =
       existing && sameFields(fieldsFromMetadata(existing.currentMetadata), input.fields)
         ? existing.currentMetadata.filename
@@ -381,7 +377,6 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       analysing: false,
       failed: false,
       enterDelay: existing?.enterDelay ?? 0,
-      buffer: input.buffer,
       namesMatched: existing?.namesMatched === true,
       albumMatched: existing?.albumMatched === true,
       albumLookup: typeof existing?.albumLookup === 'number' && existing.albumLookup > 0 ? existing.albumLookup : 0,

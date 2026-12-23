@@ -27,7 +27,9 @@ type Analysis = {
 export type TrackState = {
   name: string;
   size: number;
+  /** Bytes of the one open file, read when the editor needs them. */
   buffer: ArrayBuffer;
+  file: File;
   fileFields: TrackFields;
   fields: TrackFields;
   remixFrame: 'TIT3' | 'TPE4';

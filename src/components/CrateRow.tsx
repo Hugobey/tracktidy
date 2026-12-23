@@ -193,8 +193,8 @@ function usePreviewPlaying(id: string): boolean {
   return playing;
 }
 
-function PreviewButton({ id, buffer, label, playing }: { id: string; buffer: ArrayBuffer | null; label: string; playing: boolean }) {
-  const ready = Boolean(buffer && buffer.byteLength > 0);
+function PreviewButton({ id, file, label, playing }: { id: string; file: File | null; label: string; playing: boolean }) {
+  const ready = Boolean(file && file.size > 0);
   const name = playing ? PRO_COPY.libraryPause : PRO_COPY.libraryPlay;
   return (
     <button
@@ -205,7 +205,7 @@ function PreviewButton({ id, buffer, label, playing }: { id: string; buffer: Arr
       title={ready ? name : PRO_COPY.libraryPreviewWait}
       disabled={!ready}
       onClick={() => {
-        if (buffer && buffer.byteLength > 0) togglePreview(id, buffer);
+        if (file && file.size > 0) togglePreview(id, file);
       }}
     >
       <svg className={playing ? 'lib-preview-pause' : 'lib-preview-play'} viewBox="0 0 12 12" aria-hidden="true">
@@ -410,7 +410,7 @@ export function CrateRow({
       <span role="cell" className="lib-track lib-morph">
         <span className="lib-cover-wrap">
           <CoverThumb url={row.coverUrl} />
-          <PreviewButton id={row.id} buffer={row.buffer} label={row.fields.title.trim() || row.sourceName} playing={playing} />
+          <PreviewButton id={row.id} file={row.file} label={row.fields.title.trim() || row.sourceName} playing={playing} />
         </span>
         <TextCell
           value={row.fields.title}

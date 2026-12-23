@@ -17,7 +17,7 @@ function skeletonRow(id: string): CrateLibraryRow {
     fields,
     cleaned: fields,
     original: fields,
-    buffer: null,
+    file: null,
     bands: null,
     analysing: false,
     coverUrl: null,
@@ -236,7 +236,9 @@ describe('pro library page', () => {
       onEdit: () => undefined,
       onStop: () => undefined,
     };
-    const ready = renderToStaticMarkup(<CrateRow row={liveRow({ buffer: new ArrayBuffer(8) })} {...props} />);
+    const ready = renderToStaticMarkup(
+      <CrateRow row={liveRow({ file: new File([new Uint8Array(8)], 'night.mp3', { type: 'audio/mpeg' }) })} {...props} />,
+    );
     const button = ready.match(/<button[^>]*aria-label="Play preview, Night Circuit"[^>]*>/)?.[0] ?? '';
     expect(button).toContain('aria-pressed="false"');
     expect(button).not.toContain('disabled');
@@ -256,7 +258,9 @@ describe('pro library page', () => {
     expect(loud).toContain('data-status="review"');
     expect(loud).toContain('>Review<');
 
-    const waiting = renderToStaticMarkup(<CrateRow row={liveRow({ buffer: new ArrayBuffer(0) })} {...props} />);
+    const waiting = renderToStaticMarkup(
+      <CrateRow row={liveRow({ file: new File([], 'empty.mp3', { type: 'audio/mpeg' }) })} {...props} />,
+    );
     expect(waiting).toContain('Preview is not ready');
     expect(waiting).toContain('disabled=""');
 
@@ -327,7 +331,7 @@ function liveRow(overrides: Partial<CrateLibraryRow>): CrateLibraryRow {
     fields,
     cleaned: fields,
     original: fields,
-    buffer: new ArrayBuffer(0),
+    file: new File([], 'night.mp3', { type: 'audio/mpeg' }),
     bands: [{ low: 0.2, mid: 0.2, high: 0.2 }],
     analysing: false,
     coverUrl: null,

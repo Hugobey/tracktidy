@@ -5,7 +5,7 @@ import type { FallbackPayload, TrackFields } from './types.ts';
 export type LibraryEditorTrack = {
   id: string;
   sourceName: string;
-  buffer: ArrayBuffer;
+  file: File;
   fields: TrackFields;
   original: TrackFields;
   remixFrame: 'TIT3' | 'TPE4';
@@ -55,7 +55,7 @@ export async function upsertAnalyzedTrack(input: LibraryEditorTrack): Promise<st
     fields: { ...input.fields },
     cleaned: { ...input.fields },
     original: { ...input.original },
-    buffer: input.buffer,
+    file: input.file,
     remixFrame: input.remixFrame,
     fallback: input.fallback,
   };
@@ -71,7 +71,9 @@ export async function upsertAnalyzedTrack(input: LibraryEditorTrack): Promise<st
   if (index >= 0) {
     const keptId = stored.rows[index].id;
     const rows = stored.rows.map((item, itemIndex) =>
-      itemIndex === index ? { ...item, fields: { ...input.fields }, buffer: input.buffer, sourceName: input.sourceName } : item,
+      itemIndex === index
+        ? { ...item, fields: { ...input.fields }, file: input.file.size > 0 ? input.file : item.file, sourceName: input.sourceName }
+        : item,
     );
     await saveCrate({ ...stored, kind: 'files', rows });
     return keptId;

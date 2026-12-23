@@ -12,7 +12,7 @@ import { usePro } from '../components/pro-context.ts';
 import { decodeLibraryAudio, detectBpm, detectKey, frequencyBands, readWaveAudio, withTimeout } from '../lib/audio.ts';
 import { applyTextCleanup, readableTrackText } from '../lib/crate.ts';
 import { onCrateFiles, takeCrateFiles } from '../lib/crate-files.ts';
-import { zipTracks } from '../lib/crate-zip.ts';
+import { openCrateZip, storedBlob } from '../lib/crate-zip.ts';
 import { writeTrack } from '../lib/id3.ts';
 import {
   artworkLookupKey,
@@ -35,6 +35,7 @@ import {
   sharedAlbumKeys,
   trackNeedsGenre,
   trackNeedsNameMatch,
+  trackAudio,
   patternReviewFields,
   trackMatchesFilter,
   visibleLibraryStatus,
@@ -62,8 +63,8 @@ import { searchDiscogsArtwork } from '../lib/artwork.ts';
 import { resolveRowGenre } from '../lib/audio-genre.ts';
 import { matchSummary, resolveDiscogsTrack, type MatchCounts, type NameDecision } from '../lib/identify.ts';
 import { stopPreview } from '../lib/preview-audio.ts';
-import { readTrack } from '../lib/metadata.ts';
-import { maxFileBytes, rejectionMessage } from '../lib/mp3.ts';
+import { readTrack, rejectionForFile } from '../lib/metadata.ts';
+import { maxFileBytes } from '../lib/mp3.ts';
 import { PRO_COPY } from '../lib/pro.ts';
 import { TrackSessionContext } from '../session/session-context.ts';
 import '../styles/library.css';
@@ -284,7 +285,7 @@ function failedTrack(sourceName: string, id: string): LibraryTrack {
     fields: empty,
     original: { ...empty },
     cleaned: { ...empty },
-    buffer: null,
+    file: null,
     bands: null,
     analysing: false,
     coverUrl: null,
@@ -305,7 +306,7 @@ function blankTrack(sourceName: string, delay: number): LibraryTrack {
     fields: empty,
     original: { ...empty },
     cleaned: { ...empty },
-    buffer: null,
+    file: null,
     bands: null,
     analysing: true,
     coverUrl: null,
@@ -321,10 +322,9 @@ function blankTrack(sourceName: string, delay: number): LibraryTrack {
 async function readLibraryFile(file: File): Promise<LibraryTrack | string> {
   if (file.size > maxFileBytes()) return `${file.name} is over 100 MB, so it was not added.`;
   try {
-    const buffer = await file.arrayBuffer();
-    const rejected = rejectionMessage(file.name, new Uint8Array(buffer));
+    const rejected = await rejectionForFile(file);
     if (rejected) return 'skip';
-    const parsed = await readTrack(buffer, { filename: file.name });
+    const parsed = await readTrack(file, { filename: file.name });
     const original = { ...parsed.fields };
     const cleaned = autoCleanFields(original);
     cleaned.genre = parsed.fields.genre;
@@ -337,7 +337,7 @@ async function readLibraryFile(file: File): Promise<LibraryTrack | string> {
       fields,
       original,
       cleaned,
-      buffer,
+      file,
       bands: null,
       analysing: true,
       coverUrl: parsed.coverUrl,
@@ -580,7 +580,7 @@ export default function LibraryPage() {
     tokensRef.current = restored.tokens;
     kindRef.current = restored.kind;
     setSelected(new Set());
-    const missing = restored.rows.filter((row) => row.buffer && !row.bands && !row.failed);
+    const missing = restored.rows.filter((row) => trackAudio(row) && !row.bands && !row.failed);
     if (missing.length > 0) void paintBands(missing);
   }
 
@@ -591,14 +591,15 @@ export default function LibraryPage() {
     tokensRef.current = restored.tokens;
     kindRef.current = restored.kind;
     setSelected(new Set());
-    const missing = restored.rows.filter((row) => row.buffer && !row.bands && !row.failed);
+    const missing = restored.rows.filter((row) => trackAudio(row) && !row.bands && !row.failed);
     if (missing.length > 0) void paintBands(missing);
   }
 
   async function paintBands(tracks: LibraryTrack[]) {
     for (const track of tracks) {
-      if (!track.buffer) continue;
-      const audio = await readWaveAudio(track.buffer);
+      const file = trackAudio(track);
+      if (!file) continue;
+      const audio = await readWaveAudio(await file.arrayBuffer());
       if (!audio) {
         setRows((current) => {
           const next = current.map((row) =>
@@ -620,12 +621,13 @@ export default function LibraryPage() {
 
   async function enrich(tracks: LibraryTrack[], alive: () => boolean = () => true) {
     for (const track of tracks) {
-      if (!alive() || !track.buffer || failedWaves.current.has(track.id) || stops.current.has(track.id)) continue;
+      const source = trackAudio(track);
+      if (!alive() || !source || failedWaves.current.has(track.id) || stops.current.has(track.id)) continue;
       const holder = rowsRef.current.find((row) => row.id === track.id);
       const coverKeptOff = workspace.trackById(track.id)?.coverRemoved ?? false;
       if (holder && !holder.coverUrl && !coverKeptOff) {
         try {
-          const parsed = await readTrack(track.buffer, { filename: track.sourceName });
+          const parsed = await readTrack(source, { filename: track.sourceName });
           if (parsed.coverUrl) {
             setRows((current) => {
               const next = current.map((row) => (row.id === track.id && !row.coverUrl ? { ...row, coverUrl: parsed.coverUrl } : row));
@@ -638,7 +640,7 @@ export default function LibraryPage() {
         }
       }
       if (!alive()) return;
-      const audio = await readWaveAudio(track.buffer);
+      const audio = await readWaveAudio(await source.arrayBuffer());
       if (!alive()) return;
       if (!audio || stops.current.has(track.id)) {
         failedWaves.current.add(track.id);
@@ -687,7 +689,7 @@ export default function LibraryPage() {
           if (stops.current.has(track.id)) return { ...row, analysing: false, scanning: false, skeleton: false, failed: true };
           return {
             ...row,
-            buffer: row.buffer ?? track.buffer,
+            file: trackAudio(row) ?? track.file,
             coverUrl: row.coverUrl ?? track.coverUrl,
             fields,
             cleaned,
@@ -720,7 +722,7 @@ export default function LibraryPage() {
   }
 
   function needsAnalysis(row: LibraryTrack): boolean {
-    return Boolean(row.buffer)
+    return Boolean(trackAudio(row))
       && !row.bands
       && !row.failed
       && !row.skeleton
@@ -730,7 +732,7 @@ export default function LibraryPage() {
   }
 
   function scheduleEnrich(tracks: LibraryTrack[], alive: () => boolean): Promise<void> {
-    const fresh = tracks.filter((row) => row.buffer && !analyzingIds.current.has(row.id));
+    const fresh = tracks.filter((row) => trackAudio(row) && !analyzingIds.current.has(row.id));
     if (fresh.length === 0) return Promise.resolve();
     fresh.forEach((row) => analyzingIds.current.add(row.id));
     const job = enrichChain.current.then(async () => {
@@ -1027,7 +1029,7 @@ export default function LibraryPage() {
           current = rowsRef.current.find((row) => row.id === track.id) ?? current;
           const discogsFailed = Boolean(decision.lookupFailed || decision.genreLookupFailed);
           const heard = needsGenre
-            ? await resolveRowGenre(current.buffer, decision.genre ?? '', discogsFailed)
+            ? await resolveRowGenre(null, decision.genre ?? '', discogsFailed)
             : { genre: decision.genre ?? '', genreFailed: discogsFailed };
           if (matchGen.current !== generation) return;
           current = rowsRef.current.find((row) => row.id === track.id) ?? current;
@@ -1288,25 +1290,25 @@ export default function LibraryPage() {
     let cancelled = false;
     const alive = () => !cancelled && demoGen.current === id;
     void (async () => {
-      const loaded = new Map<string, Pick<LibraryTrack, 'buffer' | 'remixFrame' | 'fallback' | 'coverUrl'>>();
-      await Promise.all(
-        DEMO_LIBRARY.map(async (track) => {
-          try {
-            const response = await fetch(track.href);
-            if (!response.ok) return;
-            const buffer = await response.arrayBuffer();
-            const parsed = await readTrack(buffer, { filename: track.sourceName });
-            loaded.set(track.id, {
-              buffer,
-              remixFrame: parsed.remixFrame,
-              fallback: parsed.fallback,
-              coverUrl: parsed.coverUrl,
-            });
-          } catch {
-            /* The row stays visible. The waveform waits for bytes. */
-          }
-        }),
-      );
+      const loaded = new Map<string, Pick<LibraryTrack, 'file' | 'remixFrame' | 'fallback' | 'coverUrl'>>();
+      for (const track of DEMO_LIBRARY) {
+        if (!alive()) return;
+        try {
+          const response = await fetch(track.href);
+          if (!response.ok) continue;
+          const bytes = await response.arrayBuffer();
+          const file = new File([bytes], track.sourceName, { type: 'audio/mpeg' });
+          const parsed = await readTrack(file, { filename: track.sourceName });
+          loaded.set(track.id, {
+            file,
+            remixFrame: parsed.remixFrame,
+            fallback: parsed.fallback,
+            coverUrl: parsed.coverUrl,
+          });
+        } catch {
+          /* The row stays visible. The waveform waits for bytes. */
+        }
+      }
       if (!alive()) return;
       if (loaded.size === 0) {
         setNote(PRO_COPY.libraryUnread);
@@ -1314,11 +1316,11 @@ export default function LibraryPage() {
       }
       const merged = rowsRef.current.map((row) => {
         const next = loaded.get(row.id);
-        if (!next || row.buffer) return row;
+        if (!next || trackAudio(row)) return row;
         return { ...row, ...next, analysing: true };
       });
       publishRows(merged);
-      await enrich(merged.filter((row) => row.buffer), alive);
+      await enrich(merged.filter((row) => trackAudio(row)), alive);
     })();
     return () => {
       cancelled = true;
@@ -1357,13 +1359,14 @@ export default function LibraryPage() {
 
   useEffect(() => {
     const retryWaves = () => {
-      const pending = rowsRef.current.filter((row) => row.buffer && !row.bands && failedWaves.current.has(row.id));
+      const pending = rowsRef.current.filter((row) => trackAudio(row) && !row.bands && failedWaves.current.has(row.id));
       if (pending.length === 0) return;
       void (async () => {
         for (const track of pending) {
-          if (!track.buffer) continue;
+          const file = trackAudio(track);
+          if (!file) continue;
           failedWaves.current.delete(track.id);
-          const decoded = await decodeLibraryAudio(track.buffer);
+          const decoded = await decodeLibraryAudio(await file.arrayBuffer());
           if (!decoded.audio) {
             failedWaves.current.add(track.id);
             continue;
@@ -1488,7 +1491,8 @@ export default function LibraryPage() {
     }
     const row = rowsRef.current.find((item) => item.id === id);
     if (!row || row.skeleton) return;
-    if (!row.buffer) {
+    const file = trackAudio(row);
+    if (!file) {
       setNote(row.failed ? PRO_COPY.libraryFailed : 'This track is still loading.');
       return;
     }
@@ -1501,7 +1505,7 @@ export default function LibraryPage() {
     session?.openLibraryTrack({
       id: row.id,
       sourceName: row.sourceName,
-      buffer: row.buffer,
+      file,
       fields: { ...row.fields },
       original: { ...row.original },
       remixFrame: row.remixFrame,
@@ -1554,7 +1558,7 @@ export default function LibraryPage() {
         const decision = await resolveDiscogsTrack(matchInput(row, shared));
         if (matchGen.current !== gen) return;
         const discogsFailed = Boolean(decision.lookupFailed || decision.genreLookupFailed);
-        const heard = await resolveRowGenre(row.buffer, decision.genre ?? '', discogsFailed);
+        const heard = await resolveRowGenre(null, decision.genre ?? '', discogsFailed);
         if (matchGen.current !== gen) return;
         const genreLabel = !heard.genreFailed && heard.genre && heard.genre !== row.fields.genre ? heard.genre : '';
         const cover = !discogsFailed && decision.cover ? decision.cover : '';
@@ -1713,33 +1717,30 @@ export default function LibraryPage() {
       void askUpgrade(PRO_COPY.libraryExport);
       return;
     }
-    const files: { name: string; bytes: Uint8Array }[] = [];
-    let skipped = 0;
-    for (const row of rows) {
+    const ready = rows.flatMap((row) => {
       const name = renderLibraryFilename(tokens, row.fields);
-      if (!name || !row.buffer) {
-        skipped += 1;
-        continue;
-      }
-      const written = writeTrack(row.buffer, {
-        fields: row.fields,
-        original: row.original,
-        remixFrame: row.remixFrame,
-        fallback: row.fallback,
-        artwork: 'keep',
-      });
-      files.push({ name, bytes: written.bytes });
-    }
-    if (files.length === 0) {
+      const file = trackAudio(row);
+      return name && file ? [{ name, file, row }] : [];
+    });
+    const skipped = rows.length - ready.length;
+    if (ready.length === 0) {
       setNote(skipped > 0 ? PRO_COPY.libraryLoading : 'Add a filename token before downloading.');
       return;
     }
     setZipping(true);
     try {
-      const zipped = zipTracks(files);
-      const copy = new ArrayBuffer(zipped.byteLength);
-      new Uint8Array(copy).set(zipped);
-      const url = URL.createObjectURL(new Blob([copy], { type: 'application/zip' }));
+      const zip = openCrateZip();
+      for (const entry of ready) {
+        const written = writeTrack(await entry.file.arrayBuffer(), {
+          fields: entry.row.fields,
+          original: entry.row.original,
+          remixFrame: entry.row.remixFrame,
+          fallback: entry.row.fallback,
+          artwork: 'keep',
+        });
+        await zip.add(entry.name, storedBlob(written.bytes));
+      }
+      const url = URL.createObjectURL(await zip.close());
       const link = document.createElement('a');
       link.href = url;
       link.download = 'tracktidy-library.zip';
@@ -1758,7 +1759,7 @@ export default function LibraryPage() {
   const totalTracks = rows.length + queued;
   const processedTracks = rows.filter((row) => {
     if (row.skeleton || row.scanning || row.analysing) return false;
-    if (row.failed || !row.buffer) return true;
+    if (row.failed || !trackAudio(row)) return true;
     return Boolean(row.bands);
   }).length;
   const counts = {

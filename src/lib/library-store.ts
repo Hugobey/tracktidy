@@ -11,7 +11,9 @@ export type StoredTrack = {
   fields: TrackFields;
   cleaned: TrackFields;
   original: TrackFields;
-  buffer: ArrayBuffer | null;
+  /** The MP3 blob. Older saves used `buffer` and are wrapped into a file on load. */
+  file: Blob | null;
+  buffer?: ArrayBuffer | null;
   remixFrame: 'TIT3' | 'TPE4';
   fallback: FallbackPayload | null;
   namesMatched?: boolean;
@@ -49,7 +51,7 @@ export function packCrate(kind: StoredCrate['kind'], tokens: LibraryToken[], row
       fields: { ...row.fields },
       cleaned: { ...row.cleaned },
       original: { ...row.original },
-      buffer: row.buffer,
+      file: row.file,
       remixFrame: row.remixFrame,
       fallback: row.fallback,
       namesMatched: row.namesMatched === true,
@@ -61,17 +63,30 @@ export function packCrate(kind: StoredCrate['kind'], tokens: LibraryToken[], row
   };
 }
 
+function fileFromStored(row: StoredTrack): File | null {
+  const saved = row.file;
+  if (saved instanceof Blob && saved.size > 0) {
+    return saved instanceof File ? saved : new File([saved], row.sourceName, { type: saved.type || 'audio/mpeg' });
+  }
+  if (row.buffer && row.buffer.byteLength > 0) return new File([row.buffer], row.sourceName, { type: 'audio/mpeg' });
+  return null;
+}
+
 export function unpackCrate(stored: StoredCrate): { kind: StoredCrate['kind']; tokens: LibraryToken[]; rows: LibraryTrack[] } {
   return {
     kind: stored.kind,
     tokens: stored.tokens.map((token) => ({ ...token })),
-    rows: stored.rows.map((row) => ({
-      ...row,
+    rows: stored.rows.map((row) => {
+      const file = fileFromStored(row);
+      const { buffer: _buffer, file: _saved, ...rest } = row;
+      return {
+      ...rest,
+      file,
       fields: { ...row.fields },
       cleaned: { ...row.cleaned },
       original: { ...row.original },
       bands: null,
-      analysing: Boolean(row.buffer),
+      analysing: Boolean(file),
       coverUrl: null,
       skeleton: false,
       scanning: false,
@@ -82,7 +97,8 @@ export function unpackCrate(stored: StoredCrate): { kind: StoredCrate['kind']; t
       albumLookup: typeof row.albumLookup === 'number' && row.albumLookup > 0 ? row.albumLookup : 0,
       genreMatched: row.genreMatched === true,
       folderLabel: row.folderLabel?.trim() || undefined,
-    })),
+      };
+    }),
   };
 }
 

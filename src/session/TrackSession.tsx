@@ -338,10 +338,16 @@ export function TrackSessionProvider({ children }: { children: ReactNode }) {
     const requestedId = libraryIdRef.current ?? crypto.randomUUID();
     if (!libraryIdRef.current) libraryIdRef.current = requestedId;
     setEditorTrackId(requestedId);
+    const keptFile =
+      sourceFileRef.current && sourceFileRef.current.size > 0
+        ? sourceFileRef.current
+        : current.file.size > 0
+          ? current.file
+          : new File([current.buffer], current.name, { type: 'audio/mpeg' });
+    sourceFileRef.current = keptFile;
     workspaceRef.current.adoptEditorTrack({
       id: requestedId,
-      file: sourceFileRef.current,
-      buffer: current.buffer,
+      file: keptFile,
       sourceName: current.name,
       fields: { ...current.fields },
       original: { ...current.fileFields },
@@ -353,7 +359,7 @@ export function TrackSessionProvider({ children }: { children: ReactNode }) {
     const snapshot: LibraryEditorTrack = {
       id: requestedId,
       sourceName: current.name,
-      buffer: current.buffer,
+      file: keptFile,
       fields: { ...current.fields },
       original: { ...current.fileFields },
       remixFrame: current.remixFrame,
@@ -425,12 +431,23 @@ export function TrackSessionProvider({ children }: { children: ReactNode }) {
     libraryIdRef.current = input.id;
     setEditorTrackId(input.id);
     const held = workspaceRef.current.trackById(input.id);
-    sourceFileRef.current = held?.file && held.file.size > 0 ? held.file : new File([input.buffer], input.sourceName, { type: 'audio/mpeg' });
+    const file = held?.file && held.file.size > 0 ? held.file : input.file;
+    sourceFileRef.current = file;
+    let buffer: ArrayBuffer;
+    try {
+      buffer = file.size > 0 ? await file.arrayBuffer() : new ArrayBuffer(0);
+    } catch {
+      if (id !== loadId.current) return;
+      setImportError('This MP3 could not be read. The file may have been moved.');
+      return;
+    }
+    if (id !== loadId.current) return;
     workspaceRef.current.openTrack(input.id);
     const preliminary: TrackState = {
       name: input.sourceName,
-      size: input.buffer.byteLength,
-      buffer: input.buffer,
+      size: file.size,
+      buffer,
+      file,
       fileFields: { ...input.original },
       fields: { ...(held ? fieldsFromMetadata(held.currentMetadata) : input.fields) },
       remixFrame: input.remixFrame,
@@ -471,7 +488,7 @@ export function TrackSessionProvider({ children }: { children: ReactNode }) {
     let remixFrame = input.remixFrame;
     let fallback = input.fallback;
     try {
-      const parsed = await lib.readTrack(input.buffer.slice(0), { filename: input.sourceName });
+      const parsed = await lib.readTrack(file, { filename: input.sourceName });
       coverUrl = parsed.coverUrl;
       coverBytes = parsed.cover?.data ?? null;
       coverMime = parsed.cover?.mime ?? null;
@@ -527,8 +544,9 @@ export function TrackSessionProvider({ children }: { children: ReactNode }) {
     rememberCover(sessionCoverUrl);
     const next: TrackState = {
       name: input.sourceName,
-      size: input.buffer.byteLength,
-      buffer: input.buffer,
+      size: file.size,
+      buffer,
+      file,
       fileFields: { ...input.original },
       fields: { ...(latest ? fieldsFromMetadata(latest.currentMetadata) : input.fields) },
       remixFrame,
@@ -550,7 +568,7 @@ export function TrackSessionProvider({ children }: { children: ReactNode }) {
     trackRef.current = next;
     setTrack(next);
     setPhase('edit');
-    void analyse(id, input.buffer);
+    void analyse(id, buffer);
   }
 
   async function ingest(file: File, extra: boolean) {
@@ -662,6 +680,7 @@ export function TrackSessionProvider({ children }: { children: ReactNode }) {
       name: file.name,
       size: file.size,
       buffer,
+      file,
       fileFields: parsed.fields,
       fields: { ...parsed.fields },
       remixFrame: parsed.remixFrame,

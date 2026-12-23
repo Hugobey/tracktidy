@@ -32,33 +32,10 @@ export function genreFromAudioLabels(labels: readonly AudioGenreLabel[]): string
 }
 
 const unavailable: HeardGenre = { genre: '', lookupFailed: false, unavailable: true };
-const failed: HeardGenre = { genre: '', lookupFailed: true, unavailable: false };
 
-/** Ask the local model. The file stays on this machine. Production has no model and leaves Discogs in place. */
-export async function lookupAudioGenre(buffer: ArrayBuffer): Promise<HeardGenre> {
-  if (buffer.byteLength === 0) return unavailable;
-  try {
-    const response = await fetch('/api/audio-genre', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/octet-stream' },
-      body: buffer,
-    });
-    if (response.status === 404 || response.status === 503 || response.status === 413) return unavailable;
-    if (!response.ok) return failed;
-    const body: unknown = await response.json();
-    const record = body && typeof body === 'object' ? body : {};
-    const raw = 'labels' in record && Array.isArray(record.labels) ? record.labels : [];
-    const labels = raw.flatMap((item) => {
-      if (!item || typeof item !== 'object') return [];
-      const label = 'label' in item && typeof item.label === 'string' ? item.label : '';
-      const score = 'score' in item && typeof item.score === 'number' ? item.score : Number.NaN;
-      if (!label || !Number.isFinite(score)) return [];
-      return [{ label, score }];
-    });
-    return { genre: genreFromAudioLabels(labels), lookupFailed: false, unavailable: false };
-  } catch {
-    return failed;
-  }
+/** Discogs supplies the genre. The audio file is never uploaded. */
+export async function lookupAudioGenre(_buffer: ArrayBuffer): Promise<HeardGenre> {
+  return unavailable;
 }
 
 /**

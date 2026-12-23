@@ -94,17 +94,17 @@ export default function ToolPage() {
   const coverUrl = crateDetail && active ? active.coverUrl : track?.coverUrl ?? null;
   const peaks = crateDetail && active ? active.waveformPeaks ?? (sessionReady ? track?.peaks ?? null : null) : track?.peaks ?? null;
   const displayName = crateDetail && active ? active.sourceName : track?.name ?? '';
-  const playable = workspace.tracks.filter((item) => item.buffer);
+  const playable = workspace.tracks.filter((item) => item.file.size > 0);
   const playIndex = active ? playable.findIndex((item) => item.id === active.id) : -1;
 
   function showTrack(id: string) {
     const target = workspace.tracks.find((item) => item.id === id);
-    if (!target?.buffer) return;
+    if (!target || target.file.size === 0) return;
     workspace.openTrack(id);
     session.openLibraryTrack({
       id: target.id,
       sourceName: target.sourceName,
-      buffer: target.buffer,
+      file: target.file,
       fields: fieldsFromMetadata(target.currentMetadata),
       original: fieldsFromMetadata(target.originalMetadata),
       remixFrame: target.remixFrame,

@@ -64,8 +64,8 @@ export function stopPreview(id?: string): void {
 }
 
 /** Play this track, pause it, or replace whatever is already playing. */
-export function togglePreview(id: string, buffer: ArrayBuffer): void {
-  if (buffer.byteLength === 0) return;
+export function togglePreview(id: string, file: Blob): void {
+  if (file.size === 0) return;
   if (currentId === id && audio) {
     if (playing) {
       token += 1;
@@ -79,7 +79,7 @@ export function togglePreview(id: string, buffer: ArrayBuffer): void {
   }
   token += 1;
   release();
-  const nextUrl = URL.createObjectURL(new Blob([buffer], { type: 'audio/mpeg' }));
+  const nextUrl = URL.createObjectURL(file);
   const element = createAudio(nextUrl);
   audio = element;
   url = nextUrl;

@@ -50,8 +50,8 @@ afterEach(() => {
   setPreviewAudioForTests(null);
 });
 
-function bytes(): ArrayBuffer {
-  return new Uint8Array([1, 2, 3, 4]).buffer;
+function bytes(): File {
+  return new File([new Uint8Array([1, 2, 3, 4])], 'night.mp3', { type: 'audio/mpeg' });
 }
 
 describe('preview audio', () => {
@@ -99,8 +99,8 @@ describe('preview audio', () => {
     expect(revoked).toEqual(['blob:preview-1']);
   });
 
-  it('ignores an empty buffer and clears itself when playback is blocked', async () => {
-    togglePreview('night', new ArrayBuffer(0));
+  it('ignores an empty file and clears itself when playback is blocked', async () => {
+    togglePreview('night', new File([], 'empty.mp3', { type: 'audio/mpeg' }));
     expect(made).toHaveLength(0);
 
     setPreviewAudioForTests((url) => {

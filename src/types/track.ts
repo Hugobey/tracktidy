@@ -19,7 +19,7 @@ export type TrackStatus = 'reading' | 'pending' | 'ready' | 'failed';
 
 /**
  * One crate row. `file`, `waveformPeaks`, and `coverUrl` are live browser objects.
- * They are not written to localStorage. `buffer` is the bytes already read from `file`.
+ * They are not written to localStorage. `file` is the original MP3.
  */
 export type CrateTrack = {
   id: string;
@@ -41,7 +41,6 @@ export type CrateTrack = {
   analysing: boolean;
   failed: boolean;
   enterDelay: number;
-  buffer: ArrayBuffer | null;
   /** True after Match names has run. Kept so a later tag edit is not looked up again. */
   namesMatched?: boolean;
   /** True after that pass has looked up the album. */
@@ -113,7 +112,7 @@ export function toLibraryRow(track: CrateTrack): CrateLibraryRow {
     fields: fieldsFromMetadata(track.currentMetadata),
     cleaned: fieldsFromMetadata(track.cleaned),
     original: fieldsFromMetadata(track.originalMetadata),
-    buffer: track.buffer,
+    file: track.file,
     bands: track.bands,
     analysing: track.analysing,
     coverUrl: track.coverUrl,
@@ -132,9 +131,10 @@ export function toLibraryRow(track: CrateTrack): CrateLibraryRow {
   };
 }
 
-export function fileForTrack(existing: CrateTrack | undefined, sourceName: string, buffer: ArrayBuffer | null): File {
-  if (existing && existing.buffer === buffer && existing.sourceName === sourceName) return existing.file;
-  if (buffer) return new File([buffer], sourceName, { type: 'audio/mpeg' });
-  if (existing && existing.sourceName === sourceName) return existing.file;
+export function fileForTrack(existing: CrateTrack | undefined, sourceName: string, file: File | null | undefined): File {
+  if (file && file.size > 0) return file;
+  if (existing && existing.file.size > 0) return existing.file;
+  if (file) return file;
+  if (existing) return existing.file;
   return new File([], sourceName, { type: 'audio/mpeg' });
 }
