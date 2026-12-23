@@ -1613,10 +1613,17 @@ export default function LibraryPage() {
           flagged.map((row) => {
             const patch = patches.get(row.id);
             if (!patch) return row;
+            const fields = { ...row.fields, ...patch };
             return {
               ...row,
-              fields: { ...row.fields, ...patch },
-              cleaned: patch.genre ? { ...row.cleaned, genre: patch.genre } : row.cleaned,
+              fields,
+              cleaned: {
+                ...row.cleaned,
+                artist: fields.artist,
+                title: fields.title,
+                album: fields.album,
+                genre: fields.genre,
+              },
             };
           }),
         );

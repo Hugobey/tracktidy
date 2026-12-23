@@ -297,9 +297,15 @@ export function autoCleanFields(fields: TrackFields): TrackFields {
 }
 
 /** The stored artist, title, and remix follow the same readable rule as a new file. */
-export function readableLibraryNames<T extends { fields: TrackFields; cleaned: TrackFields }>(row: T): T {
+export function readableLibraryNames<
+  T extends { fields: TrackFields; cleaned: TrackFields; namesMatched?: boolean; albumMatched?: boolean; albumLookup?: number },
+>(row: T): T {
   const fields = readableNameFields(row.fields);
   const cleaned = readableNameFields(row.cleaned);
+  // A pass that finished without a name has to run again. The filename can still be split.
+  if (!fields.artist.trim() && !fields.title.trim() && (row.namesMatched || row.albumMatched)) {
+    return { ...row, fields, cleaned, namesMatched: false, albumMatched: false, albumLookup: 0 };
+  }
   if (fields === row.fields && cleaned === row.cleaned) return row;
   return { ...row, fields, cleaned };
 }

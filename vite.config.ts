@@ -8,7 +8,7 @@ import { defineConfig } from 'vitest/config';
 import { handleCheckPro } from './api/check-pro.js';
 import { handleConfirmCheckout } from './api/confirm-checkout.js';
 import { handleDiscogsCover } from './api/discogs-cover.js';
-import { handleDiscogsGenre } from './api/discogs-genre.js';
+import { handleDiscogsFile, handleDiscogsGenre } from './api/discogs-genre.js';
 import { handleAudioGenre } from './server/audio-genre.js';
 import { createLocalCheckout } from './api/dev-checkout.js';
 import { prerenderDist } from './scripts/prerender-routes.ts';
@@ -163,7 +163,11 @@ function stripeDevApi(secret: string, paymentLink: string, discogsToken: string)
             return;
           }
           const params = new URL(raw, 'http://127.0.0.1').searchParams;
-          void handleDiscogsGenre(params.get('artist'), params.get('title'), discogsToken).then((result) => {
+          const file = params.get('file');
+          const pending = file
+            ? handleDiscogsFile(file, discogsToken)
+            : handleDiscogsGenre(params.get('artist'), params.get('title'), discogsToken);
+          void pending.then((result) => {
             res.statusCode = result.status;
             res.setHeader('Content-Type', 'application/json');
             res.setHeader('Cache-Control', 'no-store');

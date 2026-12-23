@@ -57,6 +57,31 @@ describe('youtube name parsing', () => {
     expect(stripYoutubeNoise('01 - Artist - Title')).toBe('Artist - Title');
     expect(stripYoutubeNoise('Bicep - Topic')).toBe('Bicep');
     expect(splitArtistTitle('Nu-Disco Anthem')).toBeNull();
+    expect(splitArtistTitle('Romanthony -Hold On VOCAL HOUSE CLASSIC')).toEqual({
+      artist: 'Romanthony',
+      title: 'Hold On',
+    });
+    expect(
+      localProposal({
+        sourceName: "012 - Soul Vision 'Don't Stop' (Dario D'Attis Remix).mp3",
+        artist: '',
+        title: '',
+      }),
+    ).toEqual({ artist: 'Soul Vision', title: "Don't Stop (Dario D'Attis Remix)" });
+    expect(
+      localProposal({
+        sourceName: '005 - Romanthony -Hold On VOCAL HOUSE CLASSIC.mp3',
+        artist: '',
+        title: '',
+      }),
+    ).toEqual({ artist: 'Romanthony', title: 'Hold On' });
+    expect(
+      localProposal({
+        sourceName: '006 - Romanthony - Too Long (Doctor Dru Remix).mp3',
+        artist: '',
+        title: '',
+      }),
+    ).toEqual({ artist: 'Romanthony', title: 'Too Long (Doctor Dru Remix)' });
   });
 
   it('reads a youtube title out of the title tag', () => {
@@ -1203,6 +1228,36 @@ describe('Discogs catalog', () => {
     expect(decision.genre).toBe('House');
     expect(decision.cover).toBe('https://i.discogs.com/outrun.jpg');
     expect(decision.lookupFailed).toBe(false);
+  });
+
+  it('fills the song from a filename when the tags are empty', async () => {
+    const held = await resolveDiscogsTrack(
+      { sourceName: '005 - Romanthony -Hold On VOCAL HOUSE CLASSIC.mp3', artist: '', title: '' },
+      { discogs: async () => ({ styles: ['House', 'Deep House'], album: '', cover: '', lookupFailed: false }) },
+    );
+    expect(held.artist).toBe('Romanthony');
+    expect(held.title).toBe('Hold On');
+    expect(held.genre).toBe('Deep House');
+    const loose = await resolveDiscogsTrack(
+      { sourceName: '008 - Romanthony Bring U Up (PBR Streetgang Remix).mp3', artist: '', title: '' },
+      {
+        fetch: async () => new Response('', { status: 503 }),
+        discogsFile: async () => ({
+          styles: ['House'],
+          album: 'R.Hide In Plain Site',
+          cover: '',
+          artist: 'Romanthony',
+          title: 'Bring U Up (PBR Streetgang Remix)',
+          lookupFailed: false,
+        }),
+      },
+    );
+    expect(loose).toMatchObject({
+      artist: 'Romanthony',
+      title: 'Bring U Up (PBR Streetgang Remix)',
+      album: 'R.Hide In Plain Site',
+      genre: 'House',
+    });
   });
 });
 

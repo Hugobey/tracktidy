@@ -5,7 +5,9 @@ import {
   discogsImageUrl,
   discogsQueries,
   discogsStyleNames,
+  handleDiscogsFile,
   handleDiscogsGenre,
+  nameFromDiscogsResults,
 } from '../api/discogs-genre.js';
 
 function jsonResponse(body: unknown, status = 200): Response {
@@ -99,6 +101,48 @@ describe('Discogs genre lookup', () => {
       ['Kavinsky', 'Nightcall (Original Mix)'],
       ['Kavinsky', 'Nightcall'],
     ]);
+    expect(discogsQueries('Romanthony', 'Hold On VOCAL HOUSE CLASSIC')).toEqual([
+      ['Romanthony', 'Hold On VOCAL HOUSE CLASSIC'],
+      ['Romanthony', 'Hold On'],
+    ]);
+  });
+
+  it('reads the artist from the front of a filename when Discogs confirms the song', async () => {
+    expect(
+      nameFromDiscogsResults('008 - Romanthony Bring U Up (PBR Streetgang Remix).mp3', {
+        results: [{ title: 'Romanthony - Bring U Up (Remixes)' }, { title: 'Roman Anthony* - Bring U Up' }],
+      }),
+    ).toEqual({ artist: 'Romanthony', title: 'Bring U Up (PBR Streetgang Remix)' });
+    const urls: string[] = [];
+    const result = await handleDiscogsFile(
+      '008 - Romanthony Bring U Up (PBR Streetgang Remix).mp3',
+      'token-test',
+      (input) => {
+        const url = String(input);
+        urls.push(url);
+        if (url.includes('q=')) {
+          return Promise.resolve(jsonResponse({ results: [{ title: 'Romanthony - Bring U Up' }] }));
+        }
+        return Promise.resolve(
+          jsonResponse({
+            results: [
+              {
+                title: 'Romanthony - R.Hide In Plain Site',
+                format: ['CD', 'Album'],
+                style: ['House'],
+                cover_image: 'https://i.discogs.com/bring.jpg',
+              },
+            ],
+          }),
+        );
+      },
+    );
+    expect(urls.some((url) => url.includes('q='))).toBe(true);
+    expect(result.status).toBe(200);
+    expect(result.body.artist).toBe('Romanthony');
+    expect(result.body.title).toBe('Bring U Up (PBR Streetgang Remix)');
+    expect(result.body.album).toBe('R.Hide In Plain Site');
+    expect(result.body.styles).toEqual(['House']);
   });
 
   it('reports a busy Discogs response', async () => {

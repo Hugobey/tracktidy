@@ -8,7 +8,7 @@ import {
   type RecordingLookup,
   type RecordingName,
 } from './artwork.ts';
-import { lookupDiscogsStyles, type DiscogsRelease } from './discogs.ts';
+import { lookupDiscogsFile, lookupDiscogsStyles, type DiscogsRelease } from './discogs.ts';
 
 export type ParsedName = {
   artist: string;
@@ -221,17 +221,47 @@ function dropRepeatedArtist(artist: string, title: string): string {
   return next;
 }
 
+/** "Hold On VOCAL HOUSE CLASSIC" keeps the song. A title that is all caps stays whole. */
+export function dropShoutedTail(value: string): string {
+  const match = value.match(/^(.*[a-z].*?)\s+((?:[A-Z]{2,})(?:\s+[A-Z]{2,})+)$/);
+  const head = match?.[1]?.trim() ?? '';
+  return head || value.trim();
+}
+
+function acceptSplit(artist: string, title: string): ParsedName | null {
+  const name = artist.trim();
+  const song = dropShoutedTail(title);
+  if (!/[A-Za-z0-9]/.test(name) || !/[A-Za-z0-9]/.test(song)) return null;
+  if (name.length > 160 || song.length > 200) return null;
+  return { artist: name, title: song };
+}
+
+/**
+ * Artist and song from "Artist - Title", "Artist -Title", or Soul Vision 'Don't Stop'.
+ * A hyphen inside a word, as in Nu-Disco, is not a split.
+ */
 export function splitArtistTitle(value: string): ParsedName | null {
-  const parts = value
-    .split(/\s+[-–—]\s+|\s+\|\s+/)
+  const prepared = value.replace(/_/g, ' ').replace(/\s+/g, ' ').trim();
+  const parts = prepared
+    .split(/\s+[-–—]\s*|\s*[-–—]\s+|\s+\|\s+/)
     .map((part) => part.trim())
     .filter(Boolean);
-  if (parts.length < 2) return null;
-  const artist = parts[0];
-  const title = dropRepeatedArtist(artist, parts.slice(1).join(' - '));
-  if (!/[A-Za-z0-9]/.test(artist) || !/[A-Za-z0-9]/.test(title)) return null;
-  if (artist.length > 160 || title.length > 200) return null;
-  return { artist, title };
+  if (parts.length >= 2) {
+    const split = acceptSplit(parts[0] ?? '', dropRepeatedArtist(parts[0] ?? '', parts.slice(1).join(' - ')));
+    if (split) return split;
+  }
+  const open = prepared.indexOf(" '");
+  if (open > 0) {
+    const rest = prepared.slice(open + 2);
+    const close = rest.search(/'\s*(?:\(|$)/);
+    if (close > 0) {
+      const extra = rest.slice(close + 1).trim();
+      const song = `${rest.slice(0, close).trim()}${extra ? ` ${extra}` : ''}`;
+      const split = acceptSplit(prepared.slice(0, open), song);
+      if (split) return split;
+    }
+  }
+  return null;
 }
 
 function startsWithName(value: string, name: string): boolean {
@@ -296,14 +326,14 @@ function finish(parsed: ParsedName, knownAlbum: string, keepKnown = true): Parse
     const known = stripKnownAlbum(named.title, knownAlbum);
     const peeled = peelTitle(known.title);
     const album = named.album || peeled.album;
-    const next: ParsedName = { artist: parsed.artist, title: dropRepeatedArtist(parsed.artist, peeled.title) };
+    const next: ParsedName = { artist: parsed.artist, title: dropShoutedTail(dropRepeatedArtist(parsed.artist, peeled.title)) };
     if (album) next.album = album;
     return next;
   }
   const known = stripKnownAlbum(parsed.title, knownAlbum);
   const peeled = peelTitle(known.title);
   const album = peeled.album || known.album;
-  const next: ParsedName = { artist: parsed.artist, title: dropRepeatedArtist(parsed.artist, peeled.title) };
+  const next: ParsedName = { artist: parsed.artist, title: dropShoutedTail(dropRepeatedArtist(parsed.artist, peeled.title)) };
   if (album) next.album = album;
   return next;
 }
@@ -634,31 +664,80 @@ export async function resolveTrackGenre(
   return { genre: decision.genre ?? '', lookupFailed: decision.genreLookupFailed === true };
 }
 
+/** Words outside mix brackets. Three or more can still hide an artist at the front. */
+function looseCandidate(value: string): boolean {
+  const bare = value.replace(/\([^)]*\)|\[[^\]]*\]/g, ' ').replace(/\s+/g, ' ').trim();
+  return bare.split(' ').filter(Boolean).length >= 3;
+}
+
+/** The filename with the track number, extension, and underscores removed. */
+export function filenameResidue(sourceName: string): string {
+  return dropShoutedTail(stripYoutubeNoise(fileStem(sourceName)).replace(/_/g, ' ').replace(/\s+/g, ' ').trim());
+}
+
 /**
- * Artist and title stay as parsed. Discogs supplies the studio album, the genre, and the cover.
- * This path does not call MusicBrainz.
+ * Artist and title come from the tags or the filename. Discogs supplies the studio album,
+ * the genre, and the cover. A filename with no dash can still be split when Discogs
+ * confirms the artist at the front of the name. This path does not call MusicBrainz.
  */
 export async function resolveDiscogsTrack(
   input: NameInput,
   deps: ArtworkDeps = {},
 ): Promise<NameDecision & { cover: string }> {
   const decision = parsedFallback(input, false);
-  const artist = decision.artist.trim() || input.artist.trim();
-  const title = decision.title.trim() || input.title.trim();
-  if (!artist || !title) return { ...decision, cover: '' };
-  if (!deps.discogs && deps.fetch) return { ...decision, cover: '' };
+  let artist = decision.artist.trim() || input.artist.trim();
+  let title = decision.title.trim() || input.title.trim();
+  if (!title) title = filenameResidue(input.sourceName);
+  const named: NameDecision = title && (title !== decision.title || artist !== decision.artist)
+    ? { ...decision, artist, title, outcome: decision.outcome === 'unsplit' ? 'matched' : decision.outcome }
+    : { ...decision, artist, title };
+  if (!artist && title && looseCandidate(title) && (deps.discogsFile || !deps.fetch)) {
+    try {
+      const loose = await (deps.discogsFile ?? lookupDiscogsFile)(input.sourceName || title);
+      if (loose.lookupFailed) {
+        return {
+          ...named,
+          outcome: 'matched',
+          lookupFailed: true,
+          genreLookupFailed: true,
+          albumLookupFailed: true,
+          cover: '',
+        };
+      }
+      if (loose.artist && loose.title) {
+        const choice = genreChoice(loose.styles);
+        const genre = choice.specific || choice.broad || named.genre;
+        const next: NameDecision = {
+          ...named,
+          artist: loose.artist,
+          title: loose.title,
+          outcome: 'confirmed',
+          lookupFailed: false,
+        };
+        if (genre) next.genre = genre;
+        if (loose.album && loose.album !== (next.album ?? '').trim()) next.album = loose.album;
+        return { ...next, cover: loose.cover ?? '' };
+      }
+    } catch {
+      return { ...named, outcome: 'matched', lookupFailed: true, genreLookupFailed: true, albumLookupFailed: true, cover: '' };
+    }
+  }
+  if (!artist || !title) return { ...named, cover: '' };
+  if (!deps.discogs && deps.fetch) return { ...named, cover: '' };
+  artist = named.artist.trim() || artist;
+  title = named.title.trim() || title;
   const lookup =
     deps.discogs ??
     ((name: string, song: string) => lookupDiscogsStyles(name, song) as Promise<DiscogsRelease>);
   try {
     const found = await lookup(artist, title);
     if (found.lookupFailed) {
-      return { ...decision, lookupFailed: true, genreLookupFailed: true, albumLookupFailed: true, cover: '' };
+      return { ...named, lookupFailed: true, genreLookupFailed: true, albumLookupFailed: true, cover: '' };
     }
     const choice = genreChoice(found.styles);
-    const genre = choice.specific || choice.broad || decision.genre;
+    const genre = choice.specific || choice.broad || named.genre;
     const album = (found.album ?? '').trim();
-    const next: NameDecision = { ...decision, lookupFailed: false };
+    const next: NameDecision = { ...named, lookupFailed: false };
     if (genre) next.genre = genre;
     if (album && album !== (next.album ?? '').trim()) {
       next.album = album;
@@ -666,7 +745,7 @@ export async function resolveDiscogsTrack(
     }
     return { ...next, cover: found.cover ?? '' };
   } catch {
-    return { ...decision, lookupFailed: true, genreLookupFailed: true, albumLookupFailed: true, cover: '' };
+    return { ...named, lookupFailed: true, genreLookupFailed: true, albumLookupFailed: true, cover: '' };
   }
 }
 

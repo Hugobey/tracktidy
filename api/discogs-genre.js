@@ -94,13 +94,21 @@ function discogsArtist(artist) {
   return cut || String(artist ?? '').trim();
 }
 
+/** "Hold On VOCAL HOUSE CLASSIC" searches as Hold On. An all-caps title stays whole. */
+function dropShoutedTail(value) {
+  const match = String(value ?? '').match(/^(.*[a-z].*?)\s+((?:[A-Z]{2,})(?:\s+[A-Z]{2,})+)$/);
+  return match?.[1]?.trim() || String(value ?? '').trim();
+}
+
 /** The exact tag first, then the song title, then the artist named before feat. */
 export function discogsQueries(artist, title) {
   const song = discogsSong(title);
+  const plain = dropShoutedTail(song || title);
   const name = discogsArtist(artist);
   const queries = [[artist, title]];
   if (song && song !== title) queries.push([artist, song]);
-  if (name && name !== artist) queries.push([name, song || title]);
+  if (plain && plain !== song && plain !== title) queries.push([artist, plain]);
+  if (name && name !== artist) queries.push([name, plain || song || title]);
   const seen = new Set();
   return queries.filter(([nextArtist, nextTitle]) => {
     const key = `${nextArtist}\n${nextTitle}`;
@@ -159,6 +167,91 @@ export function discogsCatalog(payload, artist) {
   };
 }
 
+function fileResidue(value) {
+  let text = String(value ?? '').split(/[/\\]/).pop() ?? '';
+  text = text.replace(/\.mp3$/i, '').replace(/_/g, ' ').replace(/\s+/g, ' ').trim();
+  text = text.replace(/^\d{1,3}\s*[.\-–—]\s+/, '').trim();
+  return dropShoutedTail(text);
+}
+
+function remainderAfterArtist(original, artist) {
+  const words = String(artist ?? '').trim().split(/\s+/).filter(Boolean);
+  if (words.length === 0) return '';
+  const pattern = words.map((word) => word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('\\s+');
+  const match = String(original ?? '').match(new RegExp(`^${pattern}\\s*`, 'i'));
+  return match ? String(original).slice(match[0].length).trim() : '';
+}
+
+/**
+ * A filename with no dash, such as "Romanthony Bring U Up (Remix)".
+ * The artist is the credit at the front of a Discogs release title, and only when
+ * that release name is the rest of the filename. The release name is not the song.
+ */
+export function nameFromDiscogsResults(text, payload) {
+  const residue = fileResidue(text);
+  const hay = normName(residue);
+  const results = payload && Array.isArray(payload.results) ? payload.results : [];
+  let best = null;
+  for (const row of results) {
+    if (!row || typeof row !== 'object') continue;
+    const raw = String(row.title ?? '');
+    const at = raw.indexOf(' - ');
+    if (at < 0) continue;
+    const artist = raw.slice(0, at).replace(/\*+$/g, '').trim();
+    const release = raw.slice(at + 3).trim();
+    const artistNorm = normName(artist);
+    const releaseNorm = normName(release);
+    if (!artistNorm || !releaseNorm) continue;
+    if (!(hay === artistNorm || hay.startsWith(`${artistNorm} `))) continue;
+    const rest = hay.slice(artistNorm.length).trim();
+    if (!rest.startsWith(releaseNorm)) continue;
+    if (!best || artistNorm.length > best.len) best = { artist, len: artistNorm.length };
+  }
+  if (!best) return null;
+  const title = remainderAfterArtist(residue, best.artist);
+  if (!title) return null;
+  return { artist: best.artist, title };
+}
+
+export async function handleDiscogsFile(fileRaw, token, fetchImpl = fetch) {
+  const residue = fileResidue(fileRaw);
+  if (!residue) return { status: 400, body: { styles: [], artist: '', title: '', error: 'A filename is required.' } };
+  if (typeof token !== 'string' || token.trim() === '') {
+    return { status: 503, body: { styles: [], artist: '', title: '', error: 'Discogs is not connected on this build yet.' } };
+  }
+  const headers = {
+    Accept: 'application/vnd.discogs.v2.discogs+json',
+    Authorization: `Discogs token=${token.trim()}`,
+    'User-Agent': USER_AGENT,
+  };
+  const params = new URLSearchParams({ type: 'release', q: residue.slice(0, 200), per_page: '10' });
+  let response;
+  try {
+    response = await fetchImpl(`https://api.discogs.com/database/search?${params}`, { headers });
+  } catch {
+    return { status: 502, body: { styles: [], artist: '', title: '', error: 'Discogs could not be reached. Try again.' } };
+  }
+  if (response.status === 429) {
+    return { status: 429, body: { styles: [], artist: '', title: '', error: 'Discogs is busy. Wait a moment and try again.' } };
+  }
+  if (!response.ok) {
+    return { status: 502, body: { styles: [], artist: '', title: '', error: 'Discogs did not return a genre.' } };
+  }
+  let payload;
+  try {
+    payload = await response.json();
+  } catch {
+    return { status: 502, body: { styles: [], artist: '', title: '', error: 'Discogs did not return a genre.' } };
+  }
+  const split = nameFromDiscogsResults(residue, payload);
+  if (!split) return { status: 200, body: { styles: [], album: '', cover: '', artist: '', title: '' } };
+  const found = await handleDiscogsGenre(split.artist, split.title, token, fetchImpl);
+  return {
+    status: found.status,
+    body: { ...found.body, artist: split.artist, title: split.title },
+  };
+}
+
 export async function handleDiscogsGenre(artistRaw, titleRaw, token, fetchImpl = fetch) {
   const artist = String(artistRaw ?? '').trim().slice(0, 200);
   const title = String(titleRaw ?? '').trim().slice(0, 200);
@@ -210,7 +303,10 @@ export default async function handler(req, res) {
     res.status(405).json({ styles: [], error: 'Use a GET request.' });
     return;
   }
-  const result = await handleDiscogsGenre(req.query?.artist, req.query?.title, process.env.DISCOGS_TOKEN);
+  const file = req.query?.file;
+  const result = file
+    ? await handleDiscogsFile(file, process.env.DISCOGS_TOKEN)
+    : await handleDiscogsGenre(req.query?.artist, req.query?.title, process.env.DISCOGS_TOKEN);
   res.setHeader('Cache-Control', 'no-store');
   res.status(result.status).json(result.body);
 }
