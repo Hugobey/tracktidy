@@ -33,6 +33,7 @@ import {
   ALBUM_LOOKUP,
   albumIsDownloadFolder,
   matchNamesStep,
+  matchRetryDelay,
   sharedAlbumKeys,
   trackNeedsGenre,
   trackNeedsNameMatch,
@@ -447,6 +448,11 @@ export default function LibraryPage() {
   const albumTries = useRef(new Map<string, number>());
   /** Empty albums asked once on this page load, after a pass that stopped before the studio album. */
   const albumAsked = useRef(new Set<string>());
+  /** Dropped lookups for this page load. The row stays open until these run out. */
+  const matchAttempts = useRef(new Map<string, number>());
+  /** Earliest time a dropped row may be asked again. */
+  const matchNotBefore = useRef(new Map<string, number>());
+  const matchRetryTimer = useRef<number | null>(null);
   const artRetry = useRef<number | null>(null);
   const matchChain = useRef(Promise.resolve());
   const matchJobRef = useRef<{ done: number; total: number } | null>(null);
@@ -969,12 +975,43 @@ export default function LibraryPage() {
     setNote(notes.length > 0 ? notes.join(' ') : null);
   }
 
+  function clearMatchRetries() {
+    matchAttempts.current.clear();
+    matchNotBefore.current.clear();
+    if (matchRetryTimer.current !== null) {
+      window.clearTimeout(matchRetryTimer.current);
+      matchRetryTimer.current = null;
+    }
+  }
+
+  function armMatchRetry() {
+    if (matchRetryTimer.current !== null) {
+      window.clearTimeout(matchRetryTimer.current);
+      matchRetryTimer.current = null;
+    }
+    let soonest = Infinity;
+    for (const at of matchNotBefore.current.values()) {
+      if (at < soonest) soonest = at;
+    }
+    if (!Number.isFinite(soonest)) return;
+    matchRetryTimer.current = window.setTimeout(() => {
+      matchRetryTimer.current = null;
+      const now = Date.now();
+      for (const [id, at] of matchNotBefore.current) {
+        if (at <= now) matchNotBefore.current.delete(id);
+      }
+      scheduleMatchRef.current();
+      if (matchNotBefore.current.size > 0) armMatchRetry();
+    }, Math.max(0, soonest - Date.now()));
+  }
+
   function dropQueue() {
     queueRef.current = [];
     wantMore.current = false;
     run.current += 1;
     matchGen.current += 1;
     matchQueued.current.clear();
+    clearMatchRetries();
     matchingRef.current = false;
     matchJobRef.current = null;
     setMatchJob(null);
@@ -1006,6 +1043,10 @@ export default function LibraryPage() {
         continue;
       }
       filled += 1;
+      if (Date.now() < (matchNotBefore.current.get(row.id) ?? 0)) {
+        waiting += 1;
+        continue;
+      }
       const nameHeld = Date.now() < albumHold.current;
       const genreHeld = Date.now() < genreHold.current;
       const wantName = trackNeedsNameMatch(row);
@@ -1089,7 +1130,7 @@ export default function LibraryPage() {
     return false;
   }
 
-  /** Discogs, iTunes, Deezer, and Last.fm fill the album, the genre, and the cover. Only a 429 waits a minute. A miss continues with the next track. */
+  /** Discogs, iTunes, Deezer, and Last.fm fill the album, the genre, and the cover. A dropped lookup is asked again. Only a 429 waits a minute. */
   function scheduleMatchNames() {
     if (!hydratedRef.current || kindRef.current !== 'files') return;
     if (draining.current) return;
@@ -1131,6 +1172,16 @@ export default function LibraryPage() {
           current = rowsRef.current.find((row) => row.id === track.id) ?? current;
           const discogsFailed = Boolean(decision.lookupFailed || decision.genreLookupFailed);
           const discogsBusy = decision.discogsBusy === true;
+          const transportFailed = discogsFailed && !discogsBusy;
+          const failures = transportFailed ? (matchAttempts.current.get(current.id) ?? 0) + 1 : 0;
+          if (transportFailed) matchAttempts.current.set(current.id, failures);
+          else matchAttempts.current.delete(current.id);
+          const retryIn = transportFailed ? matchRetryDelay(failures) : null;
+          const willRetry = retryIn !== null;
+          if (willRetry) {
+            matchNotBefore.current.set(current.id, Date.now() + retryIn);
+            armMatchRetry();
+          } else matchNotBefore.current.delete(current.id);
           const discogsEmpty = decision.discogsEmpty === true;
           const heard = needsGenre
             ? await resolveRowGenre(
@@ -1145,13 +1196,13 @@ export default function LibraryPage() {
           current = rowsRef.current.find((row) => row.id === track.id) ?? current;
           if (needsGenre) {
             if (discogsBusy) noteGenreMiss(current.id);
-            else genreDone.current.add(current.id);
+            else if (!willRetry) genreDone.current.add(current.id);
           }
           let next = current;
-          if (needsGenre && !heard.genreFailed && heard.genre && heard.genre !== next.fields.genre) {
+          if (needsGenre && !willRetry && !heard.genreFailed && heard.genre && heard.genre !== next.fields.genre) {
             next = withGenre(next, heard.genre, true);
           }
-          if (needsName) {
+          if (needsName && !willRetry) {
             const nameMissed = discogsBusy && (decision.lookupFailed || decision.albumLookupFailed === true);
             const albumDone = noteAlbumAttempt(current.id, nameMissed);
             if (trackNeedsNameMatch(current)) {
@@ -1170,7 +1221,7 @@ export default function LibraryPage() {
             next = withCover(next, picture);
             rememberArtwork(artworkLookupKey(current.id, next.fields.artist, next.fields.title));
           }
-          if (!(discogsFailed && discogsBusy) && (needsAlbum || needsName)) albumAsked.current.add(current.id);
+          if (!willRetry && !(discogsFailed && discogsBusy) && (needsAlbum || needsName)) albumAsked.current.add(current.id);
           if (next !== current) {
             setRows(rowsRef.current.map((row) => (row.id === next.id ? next : row)));
           }
@@ -1382,6 +1433,7 @@ export default function LibraryPage() {
       setSelected(new Set());
       matchGen.current += 1;
       matchQueued.current.clear();
+      clearMatchRetries();
       matchingRef.current = false;
       matchJobRef.current = null;
       setMatchJob(null);

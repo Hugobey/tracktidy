@@ -108,7 +108,7 @@ export async function lookupOpenCatalog(artist: string, title: string): Promise<
     const params = new URLSearchParams({ artist: name, title: song });
     const init: RequestInit =
       typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function'
-        ? { signal: AbortSignal.timeout(12000) }
+        ? { signal: AbortSignal.timeout(30000) }
         : {};
     const response = await fetch(`/api/catalog?${params}`, init);
     if (!response.ok) return { ...EMPTY_CATALOG, lookupFailed: true };

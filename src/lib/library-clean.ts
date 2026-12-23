@@ -130,6 +130,20 @@ export function patternReviewFields(tokens: readonly { id: string; on: boolean }
   return required;
 }
 
+/** Dropped connections asked again before the row is left as parsed. A 429 uses the crate-wide wait. */
+export const MATCH_RETRY_LIMIT = 3;
+
+const MATCH_RETRY_WAITS = [4000, 12000];
+
+/**
+ * Wait before asking this track again.
+ * `failures` is how many times the lookup dropped. Null means stop.
+ */
+export function matchRetryDelay(failures: number): number | null {
+  if (!Number.isFinite(failures) || failures < 1 || failures >= MATCH_RETRY_LIMIT) return null;
+  return MATCH_RETRY_WAITS[failures - 1] ?? MATCH_RETRY_WAITS[MATCH_RETRY_WAITS.length - 1] ?? null;
+}
+
 export type MatchStepState = 'idle' | 'active' | 'done';
 export type CrateStepState = MatchStepState | 'warn';
 

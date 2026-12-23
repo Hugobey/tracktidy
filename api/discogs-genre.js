@@ -296,6 +296,11 @@ export async function handleDiscogsGenre(artistRaw, titleRaw, token, fetchImpl =
     'User-Agent': USER_AGENT,
   };
   let last = { status: 200, body: { styles: [], album: '', cover: '' } };
+  const keep = () => {
+    const body = last.body;
+    if (body.styles.length > 0 || body.album || body.cover) return last;
+    return null;
+  };
   for (const [name, song] of discogsQueries(artist, title)) {
     const params = new URLSearchParams({
       type: 'release',
@@ -307,13 +312,13 @@ export async function handleDiscogsGenre(artistRaw, titleRaw, token, fetchImpl =
     try {
       response = await discogsSearch(fetchImpl, params, headers);
     } catch {
-      return { status: 502, body: { styles: [], error: 'Discogs could not be reached. Try again.' } };
+      return keep() ?? { status: 502, body: { styles: [], error: 'Discogs could not be reached. Try again.' } };
     }
     if (response.status === 429) {
       return { status: 429, body: { styles: [], error: 'Discogs is busy. Wait a moment and try again.' } };
     }
     if (!response.ok) {
-      return { status: 502, body: { styles: [], error: 'Discogs did not return a genre.' } };
+      return keep() ?? { status: 502, body: { styles: [], error: 'Discogs did not return a genre.' } };
     }
     try {
       const payload = await response.json();
@@ -332,7 +337,7 @@ export async function handleDiscogsGenre(artistRaw, titleRaw, token, fetchImpl =
       }
       if (last.body.styles.length > 0 && last.body.album) return last;
     } catch {
-      return { status: 502, body: { styles: [], error: 'Discogs did not return a genre.' } };
+      return keep() ?? { status: 502, body: { styles: [], error: 'Discogs did not return a genre.' } };
     }
   }
   return last;

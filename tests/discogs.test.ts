@@ -222,6 +222,31 @@ describe('Discogs genre lookup', () => {
     expect(Date.now() - started).toBeLessThan(500);
   });
 
+  it('keeps a style when a later Discogs search drops', async () => {
+    let calls = 0;
+    const result = await handleDiscogsGenre('Kavinsky', 'Nightcall (Original Mix)', 'token-test', () => {
+      calls += 1;
+      if (calls === 1) {
+        return Promise.resolve(
+          jsonResponse({
+            results: [
+              {
+                title: 'Kavinsky - Nightcall',
+                format: ['File', 'Single'],
+                style: ['House'],
+                cover_image: 'https://i.discogs.com/night.jpg',
+              },
+            ],
+          }),
+        );
+      }
+      return Promise.reject(new Error('socket hang up'));
+    });
+    expect(calls).toBeGreaterThan(1);
+    expect(result.status).toBe(200);
+    expect(result.body.styles).toContain('House');
+  });
+
   it('reports a busy Discogs response', async () => {
     const result = await handleDiscogsGenre('Fisher', 'Losing It', 'token-test', () =>
       Promise.resolve(new Response('', { status: 429 })),
