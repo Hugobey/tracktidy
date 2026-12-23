@@ -1332,6 +1332,46 @@ describe('Discogs catalog', () => {
     expect(decision.title).toBe('Nightcall');
   });
 
+  it('pauses the crate only when Discogs returns busy', async () => {
+    const down = await resolveDiscogsTrack(
+      { sourceName: 'Unknown - White Label.mp3', artist: 'Unknown', title: 'White Label' },
+      {
+        discogs: async () => ({ styles: [], lookupFailed: true }),
+        catalog: async () => ({ artist: '', title: '', album: '', cover: '', tags: [], lookupFailed: true }),
+      },
+    );
+    expect(down.lookupFailed).toBe(true);
+    expect(down.discogsBusy).toBeUndefined();
+
+    const busy = await resolveDiscogsTrack(
+      { sourceName: 'Unknown - White Label.mp3', artist: 'Unknown', title: 'White Label' },
+      {
+        discogs: async () => ({ styles: [], lookupFailed: true, busy: true }),
+        catalog: async () => ({ artist: '', title: '', album: '', cover: '', tags: [], lookupFailed: true }),
+      },
+    );
+    expect(busy.lookupFailed).toBe(true);
+    expect(busy.discogsBusy).toBe(true);
+
+    const rescued = await resolveDiscogsTrack(
+      { sourceName: 'Chiodan - personana.mp3', artist: 'Chiodan', title: 'personana' },
+      {
+        discogs: async () => ({ styles: [], lookupFailed: true, busy: true }),
+        catalog: async () => ({
+          artist: 'Chiodan',
+          title: 'Persoana',
+          album: 'Persoana',
+          cover: '/api/discogs-cover?src=deezer',
+          tags: ['house'],
+          lookupFailed: false,
+        }),
+      },
+    );
+    expect(rescued.lookupFailed).toBe(false);
+    expect(rescued.genre).toBe('House');
+    expect(rescued.discogsBusy).toBe(true);
+  });
+
   it('uses the other catalogs when Discogs is busy', async () => {
     const decision = await resolveDiscogsTrack(
       { sourceName: 'Chiodan - personana.mp3', artist: 'Chiodan', title: 'personana' },

@@ -4,6 +4,8 @@ export type DiscogsRelease = {
   /** Same-origin cover URL. Empty when Discogs has no usable image. */
   cover: string;
   lookupFailed: boolean;
+  /** Discogs returned 429. The crate waits before asking again. A 503 does not set this. */
+  busy?: boolean;
 };
 
 export type DiscogsFileHit = DiscogsRelease & {
@@ -63,8 +65,8 @@ export async function lookupDiscogsRelease(artist: string, title: string): Promi
     try {
       const params = new URLSearchParams({ artist: name, title: song });
       const response = await fetch(`/api/discogs-genre?${params}`, discogsRequest());
-      if (response.status === 429 || response.status >= 500) return { ...empty, lookupFailed: true };
-      if (!response.ok) return { ...empty, lookupFailed: true };
+      if (response.status === 429) return { ...empty, lookupFailed: true, busy: true };
+      if (response.status >= 500 || !response.ok) return { ...empty, lookupFailed: true };
       const body: unknown = await response.json();
       const record = body && typeof body === 'object' ? body : {};
       const styles =
@@ -89,8 +91,8 @@ export async function lookupDiscogsFile(file: string): Promise<DiscogsFileHit> {
     try {
       const params = new URLSearchParams({ file: name });
       const response = await fetch(`/api/discogs-genre?${params}`, discogsRequest());
-      if (response.status === 429 || response.status >= 500) return { ...empty, lookupFailed: true };
-      if (!response.ok) return { ...empty, lookupFailed: true };
+      if (response.status === 429) return { ...empty, lookupFailed: true, busy: true };
+      if (response.status >= 500 || !response.ok) return { ...empty, lookupFailed: true };
       const body: unknown = await response.json();
       const record = body && typeof body === 'object' ? body : {};
       const styles =

@@ -35,7 +35,7 @@ export type ArtworkDeps = {
   discogs?: (
     artist: string,
     title: string,
-  ) => Promise<{ styles: string[]; album?: string; cover?: string; lookupFailed: boolean }>;
+  ) => Promise<{ styles: string[]; album?: string; cover?: string; lookupFailed: boolean; busy?: boolean }>;
   /** Split a filename that has no dash. Tests pass this so they do not call the server. */
   discogsFile?: (file: string) => Promise<{
     styles: string[];
@@ -44,6 +44,7 @@ export type ArtworkDeps = {
     artist: string;
     title: string;
     lookupFailed: boolean;
+    busy?: boolean;
   }>;
   /** Name and album only. The genre column is a separate Discogs call. */
   skipDiscogs?: boolean;

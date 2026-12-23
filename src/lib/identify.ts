@@ -41,6 +41,8 @@ export type NameDecision = ParsedName & {
   genre?: string;
   /** Discogs answered and the style list was empty. The audio model may fill the genre. */
   discogsEmpty?: boolean;
+  /** Discogs returned 429. The rest of this crate waits. A 503 does not. */
+  discogsBusy?: boolean;
 };
 
 export type MatchCounts = {
@@ -680,7 +682,7 @@ function catalogFor(
 
 function releaseFrom(
   named: NameDecision,
-  found: { styles?: string[]; album?: string; cover?: string; lookupFailed?: boolean },
+  found: { styles?: string[]; album?: string; cover?: string; lookupFailed?: boolean; busy?: boolean },
   catalog: CatalogHit,
 ): NameDecision & { cover: string } {
   const merged = mergeRelease({
@@ -694,10 +696,11 @@ function releaseFrom(
     discogsFailed: found.lookupFailed === true,
     catalog,
   });
+  const busy = found.busy ? { discogsBusy: true as const } : {};
   if (merged.lookupFailed) {
-    return { ...named, lookupFailed: true, genreLookupFailed: true, albumLookupFailed: true, cover: '' };
+    return { ...named, lookupFailed: true, genreLookupFailed: true, albumLookupFailed: true, cover: '', ...busy };
   }
-  const next: NameDecision = { ...named, lookupFailed: false, discogsEmpty: merged.discogsEmpty };
+  const next: NameDecision = { ...named, lookupFailed: false, discogsEmpty: merged.discogsEmpty, ...busy };
   if (merged.changedName) {
     next.artist = merged.artist;
     next.title = merged.title;
@@ -748,6 +751,7 @@ export async function resolveDiscogsTrack(
           genreLookupFailed: true,
           albumLookupFailed: true,
           cover: '',
+          ...(loose.busy ? { discogsBusy: true as const } : {}),
         };
       }
       if (loose.artist && loose.title) {

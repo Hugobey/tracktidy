@@ -276,6 +276,24 @@ describe('Discogs lookup queue', () => {
     expect(Date.now() - started).toBeGreaterThanOrEqual(80);
   });
 
+  it('marks a 429 as busy and a 503 as a miss', async () => {
+    const previous = globalThis.fetch;
+    globalThis.fetch = async (input) => {
+      const url = String(input);
+      if (url.includes('Fisher')) return new Response('', { status: 429 });
+      return new Response('', { status: 503 });
+    };
+    try {
+      const busy = await lookupDiscogsRelease('Fisher', 'Losing It');
+      const down = await lookupDiscogsRelease('Kavinsky', 'Nightcall');
+      expect(busy).toMatchObject({ lookupFailed: true, busy: true, styles: [] });
+      expect(down.lookupFailed).toBe(true);
+      expect(down.busy).toBeUndefined();
+    } finally {
+      globalThis.fetch = previous;
+    }
+  });
+
   it('keeps release and filename lookups to one request at a time', async () => {
     let active = 0;
     let peak = 0;

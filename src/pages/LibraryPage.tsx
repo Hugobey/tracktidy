@@ -1089,7 +1089,7 @@ export default function LibraryPage() {
     return false;
   }
 
-  /** Discogs, iTunes, Deezer, and Last.fm fill the album, the genre, and the cover. A busy Discogs answer waits a minute. */
+  /** Discogs, iTunes, Deezer, and Last.fm fill the album, the genre, and the cover. Only a 429 waits a minute. A miss continues with the next track. */
   function scheduleMatchNames() {
     if (!hydratedRef.current || kindRef.current !== 'files') return;
     if (draining.current) return;
@@ -1130,6 +1130,7 @@ export default function LibraryPage() {
           if (matchGen.current !== generation) return;
           current = rowsRef.current.find((row) => row.id === track.id) ?? current;
           const discogsFailed = Boolean(decision.lookupFailed || decision.genreLookupFailed);
+          const discogsBusy = decision.discogsBusy === true;
           const discogsEmpty = decision.discogsEmpty === true;
           const heard = needsGenre
             ? await resolveRowGenre(
@@ -1143,7 +1144,7 @@ export default function LibraryPage() {
           if (matchGen.current !== generation) return;
           current = rowsRef.current.find((row) => row.id === track.id) ?? current;
           if (needsGenre) {
-            if (heard.genreFailed) noteGenreMiss(current.id);
+            if (discogsBusy) noteGenreMiss(current.id);
             else genreDone.current.add(current.id);
           }
           let next = current;
@@ -1151,7 +1152,7 @@ export default function LibraryPage() {
             next = withGenre(next, heard.genre, true);
           }
           if (needsName) {
-            const nameMissed = decision.lookupFailed || decision.albumLookupFailed === true;
+            const nameMissed = discogsBusy && (decision.lookupFailed || decision.albumLookupFailed === true);
             const albumDone = noteAlbumAttempt(current.id, nameMissed);
             if (trackNeedsNameMatch(current)) {
               next = withMatchedName(next, { ...decision, genre: next.fields.genre }, albumDone);
@@ -1169,12 +1170,12 @@ export default function LibraryPage() {
             next = withCover(next, picture);
             rememberArtwork(artworkLookupKey(current.id, next.fields.artist, next.fields.title));
           }
-          if (!discogsFailed && (needsAlbum || needsName)) albumAsked.current.add(current.id);
+          if (!(discogsFailed && discogsBusy) && (needsAlbum || needsName)) albumAsked.current.add(current.id);
           if (next !== current) {
             setRows(rowsRef.current.map((row) => (row.id === next.id ? next : row)));
           }
           publishMatchProgress(true);
-          if (discogsFailed) {
+          if (discogsBusy) {
             const until = Date.now() + 60000;
             if (genreHold.current < until) {
               genreHold.current = until;
