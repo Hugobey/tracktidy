@@ -298,6 +298,8 @@ export function CrateRow({
   onRemove,
   onReset,
   onEdit,
+  onInspect,
+  open = false,
   onStop,
   reviewFields,
   duplicate = false,
@@ -309,6 +311,8 @@ export function CrateRow({
   onRemove: () => void;
   onReset: () => void;
   onEdit: () => void;
+  onInspect?: () => void;
+  open?: boolean;
   onStop: () => void;
   reviewFields?: readonly ReviewField[];
   duplicate?: boolean;
@@ -368,19 +372,21 @@ export function CrateRow({
   const dirty = libraryFieldsDiffer(row.fields, row.cleaned);
   return (
     <div
-      className={`${rowClass(row, status, duplicate)}${playing ? ' lib-row-playing' : ''}`}
+      className={`${rowClass(row, status, duplicate)}${playing ? ' lib-row-playing' : ''}${open ? ' lib-row-open' : ''}`}
       data-duplicate={duplicate ? 'true' : 'false'}
       role="row"
       data-track={row.id}
       data-status={status}
       data-scanning={row.scanning ? 'true' : 'false'}
       data-failed={row.failed ? 'true' : 'false'}
+      data-open={open ? 'true' : 'false'}
       title={row.failed ? PRO_COPY.libraryFailed : undefined}
       onClick={(event) => {
         const target = event.target;
         if (!(target instanceof Element)) return;
         if (target.closest('button, input, a, textarea, label')) return;
-        onEdit();
+        if (onInspect) onInspect();
+        else onEdit();
       }}
     >
       <span role="cell" className="lib-morph">
@@ -412,13 +418,25 @@ export function CrateRow({
           <CoverThumb url={row.coverUrl} />
           <PreviewButton id={row.id} file={row.file} label={row.fields.title.trim() || row.sourceName} playing={playing} />
         </span>
-        <TextCell
-          value={row.fields.title}
-          empty="Add title"
-          label={`Title for ${row.sourceName}`}
-          className="lib-title"
-          onSave={(value) => onField('title', value)}
-        />
+        {onInspect ? (
+          <button
+            type="button"
+            className={row.fields.title.trim() ? 'lib-cell lib-title' : 'lib-cell lib-cell-empty lib-title'}
+            aria-label={`Details for ${row.sourceName}`}
+            aria-expanded={open}
+            onClick={onInspect}
+          >
+            {row.fields.title.trim() || 'Add title'}
+          </button>
+        ) : (
+          <TextCell
+            value={row.fields.title}
+            empty="Add title"
+            label={`Title for ${row.sourceName}`}
+            className="lib-title"
+            onSave={(value) => onField('title', value)}
+          />
+        )}
         <span className="lib-source">{row.sourceName}</span>
       </span>
       <span role="cell" className="lib-morph">

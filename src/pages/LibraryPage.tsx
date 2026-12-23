@@ -8,6 +8,7 @@ import { Logo } from '../components/Logo.tsx';
 import { ProAccount } from '../components/ProAccount.tsx';
 import { SiteFooter } from '../components/SiteFooter.tsx';
 import { SiteHead } from '../components/SiteHead.tsx';
+import { TrackDetail } from '../components/TrackDetail.tsx';
 import { usePro } from '../components/pro-context.ts';
 import { decodeLibraryAudio, detectBpm, detectKey, frequencyBands, readWaveAudio, withTimeout } from '../lib/audio.ts';
 import { applyTextCleanup, readableTrackText } from '../lib/crate.ts';
@@ -389,6 +390,7 @@ export default function LibraryPage() {
   const [deleteArmed, setDeleteArmed] = useState(false);
   const [confirmClear, setConfirmClear] = useState(false);
   const [matching, setMatching] = useState(false);
+  const [detailId, setDetailId] = useState<string | null>(null);
   const [matchJob, setMatchJob] = useState<{ done: number; total: number } | null>(null);
   const [artBusy, setArtBusy] = useState(false);
   const [artFinished, setArtFinished] = useState<ReadonlySet<string>>(() => new Set());
@@ -1571,6 +1573,16 @@ export default function LibraryPage() {
     if (view) rowsRef.current = view;
   }
 
+  function inspectRow(id: string) {
+    if (rowLocked(id)) {
+      void askUpgrade(PRO_COPY.libraryLimit);
+      return;
+    }
+    const row = rowsRef.current.find((item) => item.id === id);
+    if (!row || row.skeleton) return;
+    setDetailId((current) => (current === id ? null : id));
+  }
+
   async function editRow(id: string) {
     if (rowLocked(id)) {
       void askUpgrade(PRO_COPY.libraryLimit);
@@ -1851,6 +1863,7 @@ export default function LibraryPage() {
   }
 
   const visible = rows.filter((row) => trackMatchesFilter(visibleLibraryStatus(row, patternReviewFields(tokens)), filter));
+  const detail = detailId ? rows.find((row) => row.id === detailId && !row.skeleton) ?? null : null;
   const lockedIds = new Set(pro.pro ? [] : rows.slice(FREE_LIBRARY_LIMIT).map((row) => row.id));
   const totalTracks = rows.length + queued;
   const processedTracks = rows.filter((row) => {
@@ -1905,6 +1918,20 @@ export default function LibraryPage() {
     if (sample < 0.3 || sample > 40) return;
     setSecondsEach((current) => (current === ANALYSIS_SECONDS_PRIOR ? sample : current * 0.65 + sample * 0.35));
   }, [hydrated, processedTracks, totalTracks]);
+
+  useEffect(() => {
+    if (!detailId) return;
+    if (!rows.some((row) => row.id === detailId && !row.skeleton)) setDetailId(null);
+  }, [detailId, rows]);
+
+  useEffect(() => {
+    if (!detailId) return undefined;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setDetailId(null);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [detailId]);
 
   useLayoutEffect(() => {
     const controls = controlsRef.current;
@@ -2116,6 +2143,7 @@ export default function LibraryPage() {
           {hydrated && kind === 'demo' && rows.length > 0 ? <p className="pro-note">{PRO_COPY.libraryDemoNote}</p> : null}
           {!hydrated ? <CrateLoading /> : null}
           {hydrated && rows.length > 0 ? (
+            <div className={detail ? 'lib-stage lib-stage-detail' : 'lib-stage'}>
             <CrateLibrary
               rows={visible}
               selected={selected}
@@ -2125,6 +2153,8 @@ export default function LibraryPage() {
               onRemove={removeRow}
               onReset={resetRow}
               onEdit={(id) => void editRow(id)}
+              onInspect={inspectRow}
+              detailId={detailId}
               onStop={stopRow}
               selectedCount={selectedCount}
               genreDraft={genreDraft}
@@ -2150,6 +2180,8 @@ export default function LibraryPage() {
               reviewFields={patternReviewFields(tokens)}
               duplicateIds={duplicateIds}
             />
+            {detail ? <TrackDetail row={detail} onClose={() => setDetailId(null)} /> : null}
+            </div>
           ) : null}
         </section>
       </main>

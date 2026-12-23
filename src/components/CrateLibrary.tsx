@@ -15,6 +15,8 @@ export function CrateLibrary({
   onRemove,
   onReset,
   onEdit,
+  onInspect,
+  detailId = null,
   onStop,
   selectedCount,
   genreDraft,
@@ -45,6 +47,8 @@ export function CrateLibrary({
   onRemove: (id: string) => void;
   onReset: (id: string) => void;
   onEdit: (id: string) => void;
+  onInspect?: (id: string) => void;
+  detailId?: string | null;
   onStop: (id: string) => void;
   selectedCount: number;
   genreDraft: string;
@@ -162,6 +166,8 @@ export function CrateLibrary({
                 onRemove={() => onRemove(row.id)}
                 onReset={() => onReset(row.id)}
                 onEdit={() => onEdit(row.id)}
+                onInspect={onInspect ? () => onInspect(row.id) : undefined}
+                open={detailId === row.id}
                 onStop={() => onStop(row.id)}
                 reviewFields={reviewFields}
                 duplicate={duplicateIds?.has(row.id) ?? false}
