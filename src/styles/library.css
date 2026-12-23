@@ -1138,113 +1138,6 @@
   to { transform: translateX(120%); }
 }
 
-.lib-stage {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  align-items: start;
-  gap: 18px;
-}
-
-.lib-stage-detail {
-  grid-template-columns: minmax(0, 1fr) 300px;
-}
-
-.lib-row-open {
-  background: var(--lib-hover);
-  box-shadow: inset 2px 0 0 var(--lib-text);
-}
-
-.lib-detail {
-  position: sticky;
-  top: var(--lib-stick, 148px);
-  display: grid;
-  gap: 14px;
-  padding: 16px;
-  border: 1px solid var(--lib-line);
-  border-radius: 16px;
-  background: var(--lib-fill);
-}
-
-.lib-detail-bar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-}
-
-.lib-detail-close {
-  margin: 0;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: var(--lib-muted);
-  font: inherit;
-  font-size: 13px;
-  cursor: pointer;
-}
-
-.lib-detail-close:hover { color: var(--lib-text); }
-
-.lib-detail-cover {
-  width: 100%;
-  aspect-ratio: 1;
-  overflow: hidden;
-  border-radius: 12px;
-  background: var(--lib-bg);
-}
-
-.lib-detail-cover img,
-.lib-detail-cover .lib-cover {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-}
-
-.lib-detail h2 {
-  margin: 0;
-  font-size: 22px;
-  line-height: 1.2;
-  letter-spacing: -0.03em;
-}
-
-.lib-detail-facts {
-  display: grid;
-  gap: 10px;
-  margin: 0;
-}
-
-.lib-detail-facts div {
-  display: grid;
-  gap: 2px;
-}
-
-.lib-detail-facts dt {
-  color: var(--lib-faint);
-  font-family: var(--font-mono);
-  font-size: 11px;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
-}
-
-.lib-detail-facts dd {
-  margin: 0;
-  color: var(--lib-text);
-  font-size: 15px;
-}
-
-.lib-detail-empty,
-.lib-detail-file {
-  margin: 0;
-  color: var(--lib-muted);
-  font-size: 13px;
-}
-
-.lib-detail-file {
-  overflow-wrap: anywhere;
-  font-family: var(--font-mono);
-  font-size: 12px;
-}
-
 @keyframes lib-scan-pulse {
   50% { opacity: 0.4; }
 }
@@ -1277,11 +1170,6 @@
   .lib-danger { color: #b91c1c; }
 
   .lib-preview-on { color: #fff; }
-}
-
-@media (max-width: 1100px) {
-  .lib-stage-detail { grid-template-columns: minmax(0, 1fr); }
-  .lib-detail { position: static; }
 }
 
 @media (max-width: 720px) {

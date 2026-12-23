@@ -4,7 +4,6 @@ import { describe, expect, it } from 'vitest';
 import { ConsentProvider } from '../src/components/Consent.tsx';
 import { CrateRow } from '../src/components/CrateRow.tsx';
 import { CrateLibrary } from '../src/components/CrateLibrary.tsx';
-import { TrackDetail } from '../src/components/TrackDetail.tsx';
 import { WorkspaceProvider } from '../src/context/WorkspaceContext.tsx';
 import type { CrateLibraryRow } from '../src/types/track.ts';
 import LibraryPage from '../src/pages/LibraryPage.tsx';
@@ -288,6 +287,7 @@ describe('pro library page', () => {
     expect(review).toContain('>Review<');
     expect(review).toContain('data-status="review"');
     expect(review).toContain('Add title');
+    expect(review).toContain('aria-label="Edit Details"');
 
     const busy = renderToStaticMarkup(
       <CrateRow
@@ -322,52 +322,6 @@ describe('pro library page', () => {
     expect(failed).not.toContain('lib-review-tag');
   });
 
-  it('shows the song detail for the open track', () => {
-    const fields = { artist: 'Chiodan', title: 'Persoana', remix: '', album: 'Persoana', genre: 'House', bpm: '128', key: '8A' };
-    const row = liveRow({
-      fields,
-      cleaned: fields,
-      original: fields,
-      filename: 'Chiodan - Persoana.mp3',
-      coverUrl: 'https://cdn-images.dzcdn.net/images/cover/persoana.jpg',
-    });
-    const list = renderToStaticMarkup(
-      <CrateLibrary
-        rows={[row]}
-        selected={new Set()}
-        onToggleRow={() => undefined}
-        onToggleAll={() => undefined}
-        onField={() => undefined}
-        onRemove={() => undefined}
-        onReset={() => undefined}
-        onEdit={() => undefined}
-        onInspect={() => undefined}
-        detailId={row.id}
-        onStop={() => undefined}
-        selectedCount={0}
-        genreDraft=""
-        bpmDraft=""
-        deleteArmed={false}
-        onGenre={() => undefined}
-        onBpmDraft={() => undefined}
-        onApplyBpm={() => undefined}
-        onClean={() => undefined}
-        onCase={() => undefined}
-        onDelete={() => undefined}
-        lockedIds={new Set()}
-        onUnlock={() => undefined}
-      />,
-    );
-    expect(list).toContain('Details for night.mp3');
-    expect(list).toContain('aria-expanded="true"');
-    expect(list).toContain('data-open="true"');
-    const detail = renderToStaticMarkup(<TrackDetail row={row} onClose={() => undefined} />);
-    expect(detail).toContain('Persoana');
-    expect(detail).toContain('Chiodan');
-    expect(detail).toContain('House');
-    expect(detail).toContain('Chiodan - Persoana.mp3');
-    expect(detail).toContain('cdn-images.dzcdn.net');
-  });
 });
 
 function liveRow(overrides: Partial<CrateLibraryRow>): CrateLibraryRow {
