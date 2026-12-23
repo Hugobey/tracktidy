@@ -1,9 +1,9 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
-/** Shown when the file and the catalogs both have no picture. It is not written into the MP3. */
+/** Shown until a file or catalog picture is ready. It is not written into the MP3. */
 export function CoverPlaceholder({ className }: { className: string }) {
   return (
-    <span className={`${className} cover-placeholder`} data-testid="cover-placeholder" aria-hidden="true">
+    <span className={className ? `${className} cover-placeholder` : 'cover-placeholder'} data-testid="cover-placeholder" aria-hidden="true">
       <svg viewBox="0 0 32 32" focusable="false">
         <rect width="32" height="32" fill="#1c2433" />
         <rect x="6.5" y="13" width="2.4" height="6" rx="1.2" fill="#3978F6" />
@@ -16,12 +16,41 @@ export function CoverPlaceholder({ className }: { className: string }) {
   );
 }
 
-/** The picture for a track. A missing or broken image becomes the placeholder. */
+/**
+ * The picture for a track. The placeholder stays up while the image is missing,
+ * still loading, or broken, then the real picture replaces it.
+ */
 export function CoverImage({ url, className, alt }: { url: string | null; className: string; alt: string }) {
+  const imgRef = useRef<HTMLImageElement>(null);
+  const [seen, setSeen] = useState(url);
+  const [ready, setReady] = useState(false);
   const [failed, setFailed] = useState(false);
-  useEffect(() => {
+  if (url !== seen) {
+    setSeen(url);
+    setReady(false);
     setFailed(false);
-  }, [url]);
+  }
+
+  useEffect(() => {
+    const img = imgRef.current;
+    if (!img || !url || failed) return;
+    if (!img.complete) return;
+    if (img.naturalWidth > 0) setReady(true);
+    else setFailed(true);
+  }, [url, failed]);
+
   if (!url || failed) return <CoverPlaceholder className={className} />;
-  return <img className={className} src={url} alt={alt} onError={() => setFailed(true)} />;
+  return (
+    <span className={`${className} cover-slot`}>
+      {ready ? null : <CoverPlaceholder className="cover-slot-ph" />}
+      <img
+        ref={imgRef}
+        className={ready ? 'cover-slot-img' : 'cover-slot-img is-wait'}
+        src={url}
+        alt={ready ? alt : ''}
+        onLoad={() => setReady(true)}
+        onError={() => setFailed(true)}
+      />
+    </span>
+  );
 }

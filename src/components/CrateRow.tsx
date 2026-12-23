@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { CoverImage } from './CoverPlaceholder.tsx';
+import { CoverImage, CoverPlaceholder } from './CoverPlaceholder.tsx';
 import { GenreSelector } from './GenreSelector.tsx';
 import { libraryFieldsDiffer, visibleLibraryStatus, type LibraryMark, type ReviewField, type WaveBand } from '../lib/library-clean.ts';
 import { isPreviewPlaying, subscribePreview, togglePreview } from '../lib/preview-audio.ts';
@@ -323,7 +323,7 @@ export function CrateRow({
           {row.scanning ? <span className="sr-only">{`Reading ${row.sourceName}`}</span> : null}
         </span>
         <span role="cell" className="lib-track">
-          <span className="lib-skel lib-skel-cover" />
+          <CoverPlaceholder className="lib-cover lib-skel-cover" />
           <span className="lib-skel lib-skel-title" />
           <span className="lib-source">{row.sourceName}</span>
         </span>

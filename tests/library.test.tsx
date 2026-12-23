@@ -267,6 +267,7 @@ describe('pro library page', () => {
 
     const skeleton = renderToStaticMarkup(<CrateRow row={liveRow({ skeleton: true })} {...props} />);
     expect(skeleton).not.toContain('Play preview');
+    expect(skeleton).toContain('data-testid="cover-placeholder"');
   });
 
   it('paints a review row when a core field is missing and leaves analysing rows unmarked', () => {
@@ -304,7 +305,8 @@ describe('pro library page', () => {
       />,
     );
     expect(pictured).toContain('src="blob:file-cover"');
-    expect(pictured).not.toContain('data-testid="cover-placeholder"');
+    expect(pictured).toContain('data-testid="cover-placeholder"');
+    expect(pictured).toContain('is-wait');
 
     const emptyArt = renderToStaticMarkup(
       <ArtworkPanel
