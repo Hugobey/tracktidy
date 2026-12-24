@@ -1,0 +1,75 @@
+import catalog from '../api/catalog.js';
+import checkPro from '../api/check-pro.js';
+import confirmCheckout from '../api/confirm-checkout.js';
+import discogsCover from '../api/discogs-cover.js';
+import discogsGenre from '../api/discogs-genre.js';
+
+const routes = new Map([
+  ['/api/catalog', catalog],
+  ['/api/check-pro', checkPro],
+  ['/api/confirm-checkout', confirmCheckout],
+  ['/api/discogs-cover', discogsCover],
+  ['/api/discogs-genre', discogsGenre],
+]);
+
+function applySecrets(env) {
+  if (!env || typeof process === 'undefined' || !process.env) return;
+  if (typeof env.DISCOGS_TOKEN === 'string') process.env.DISCOGS_TOKEN = env.DISCOGS_TOKEN;
+  if (typeof env.STRIPE_SECRET_KEY === 'string') process.env.STRIPE_SECRET_KEY = env.STRIPE_SECRET_KEY;
+}
+
+/** Run one Vercel-style API handler from a Cloudflare request. Page files never come through here. */
+export async function handleApi(request, env = {}) {
+  applySecrets(env);
+  const url = new URL(request.url);
+  const handler = routes.get(url.pathname);
+  if (!handler) {
+    return Response.json({ error: 'Not found.' }, { status: 404, headers: { 'cache-control': 'no-store' } });
+  }
+  const query = {};
+  for (const [key, value] of url.searchParams) query[key] = value;
+  let status = 200;
+  const headers = new Headers();
+  let payload;
+  let sent = false;
+  const res = {
+    status(code) {
+      status = code;
+      return this;
+    },
+    setHeader(name, value) {
+      headers.set(name, value);
+      return this;
+    },
+    json(body) {
+      sent = true;
+      if (!headers.has('content-type')) headers.set('content-type', 'application/json; charset=utf-8');
+      payload = JSON.stringify(body);
+      return this;
+    },
+    end(body) {
+      sent = true;
+      payload = body;
+      return this;
+    },
+  };
+  try {
+    await handler({ method: request.method, query }, res);
+  } catch {
+    return Response.json(
+      { error: 'The request could not be completed.' },
+      { status: 502, headers: { 'cache-control': 'no-store' } },
+    );
+  }
+  if (!sent) return new Response(null, { status, headers });
+  return new Response(payload, { status, headers });
+}
+
+export default {
+  async fetch(request, env) {
+    const url = new URL(request.url);
+    if (url.pathname === '/api' || url.pathname.startsWith('/api/')) return handleApi(request, env);
+    if (env && env.ASSETS) return env.ASSETS.fetch(request);
+    return new Response(null, { status: 404 });
+  },
+};

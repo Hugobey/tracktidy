@@ -56,5 +56,5 @@ export default async function handler(req, res) {
     return;
   }
   res.setHeader('Content-Type', result.type);
-  res.status(200).end(Buffer.from(result.body));
+  res.status(200).end(result.body);
 }

@@ -1,6 +1,3 @@
-import { spawn } from 'node:child_process';
-import { existsSync } from 'node:fs';
-
 const USER_AGENT = 'TrackTidy/0.1 +https://www.track-tidy.com';
 const SOURCE_MS = 20000;
 const CHROME_BINARIES = [
@@ -10,15 +7,30 @@ const CHROME_BINARIES = [
 
 let chromeQueue = Promise.resolve();
 
-function chromeBinary() {
-  return CHROME_BINARIES.find((path) => existsSync(path)) ?? '';
+/** Chrome is a local Node tool. Cloudflare never loads these modules. */
+async function nodeChrome() {
+  try {
+    const childName = 'node:child_process';
+    const fsName = 'node:fs';
+    const [{ spawn }, { existsSync }] = await Promise.all([import(childName), import(fsName)]);
+    return { spawn, existsSync };
+  } catch {
+    return null;
+  }
+}
+
+async function chromeBinary() {
+  const node = await nodeChrome();
+  if (!node) return null;
+  const path = CHROME_BINARIES.find((item) => node.existsSync(item));
+  return path ? { path, spawn: node.spawn } : null;
 }
 
 /** Last.fm answers a server request with a JavaScript check. A local browser can finish that check. */
-function readChrome(url) {
-  const bin = chromeBinary();
-  if (!bin) return Promise.resolve({ failed: true, body: '' });
-  const job = chromeQueue.then(() => dumpChrome(bin, url));
+async function readChrome(url) {
+  const found = await chromeBinary();
+  if (!found) return { failed: true, body: '' };
+  const job = chromeQueue.then(() => dumpChrome(found.spawn, found.path, url));
   chromeQueue = job.then(
     () => new Promise((resolve) => setTimeout(resolve, 750)),
     () => new Promise((resolve) => setTimeout(resolve, 750)),
@@ -26,7 +38,7 @@ function readChrome(url) {
   return job;
 }
 
-function dumpChrome(bin, url) {
+function dumpChrome(spawn, bin, url) {
   return new Promise((resolve) => {
     const child = spawn(
       bin,
