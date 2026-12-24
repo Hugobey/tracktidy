@@ -744,10 +744,18 @@ export async function resolveDiscogsTrack(
     try {
       const loose = await (deps.discogsFile ?? lookupDiscogsFile)(input.sourceName || title);
       if (loose.lookupFailed) {
-        return {
+        const namedLoose: NameDecision = {
           ...named,
-          outcome: 'matched',
+          ...(loose.artist && loose.title ? { artist: loose.artist, title: loose.title, outcome: 'confirmed' as const } : { outcome: 'matched' as const }),
           lookupFailed: true,
+        };
+        if ((loose.artist && loose.title) || (named.artist && named.title)) {
+          const extra = await catalogFor(deps, loose.artist || named.artist, loose.title || named.title);
+          const merged = releaseFrom(namedLoose, loose, extra);
+          return loose.busy ? { ...merged, discogsBusy: true as const } : merged;
+        }
+        return {
+          ...namedLoose,
           genreLookupFailed: true,
           albumLookupFailed: true,
           cover: '',

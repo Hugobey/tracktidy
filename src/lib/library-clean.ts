@@ -130,32 +130,28 @@ export function patternReviewFields(tokens: readonly { id: string; on: boolean }
   return required;
 }
 
-/** Dropped connections asked again before the row is left as parsed. A 429 uses the crate-wide wait. */
-export const MATCH_RETRY_LIMIT = 3;
-
+/** First waits after a dropped connection. Later misses keep asking every GENRE_RETRY_MS. A 429 uses the crate-wide wait. */
 const MATCH_RETRY_WAITS = [4000, 12000];
+
+/** Gap before the same track asks Discogs, then the other catalogs, again. */
+export const GENRE_RETRY_MS = 20000;
 
 /**
  * Wait before asking this track again.
- * `failures` is how many times the lookup dropped. Null means stop.
+ * `failures` is how many times the lookup dropped. The asks keep going until a genre is written.
  */
 export function matchRetryDelay(failures: number): number | null {
-  if (!Number.isFinite(failures) || failures < 1 || failures >= MATCH_RETRY_LIMIT) return null;
-  return MATCH_RETRY_WAITS[failures - 1] ?? MATCH_RETRY_WAITS[MATCH_RETRY_WAITS.length - 1] ?? null;
+  if (!Number.isFinite(failures) || failures < 1) return null;
+  return MATCH_RETRY_WAITS[failures - 1] ?? GENRE_RETRY_MS;
 }
-
-/** Empty genre cells are walked again after the first pass. A 429 still uses the crate-wide wait. */
-export const BLANK_FILL_LIMIT = 3;
-
-const BLANK_FILL_WAITS = [15000, 45000];
 
 /**
  * Wait before filling a genre cell that is still empty.
- * `passes` is how many finished lookups left it blank. Null means leave it.
+ * `passes` is how many finished lookups left it blank. The asks keep going until a genre is written.
  */
 export function blankFillDelay(passes: number): number | null {
-  if (!Number.isFinite(passes) || passes < 1 || passes >= BLANK_FILL_LIMIT) return null;
-  return BLANK_FILL_WAITS[passes - 1] ?? null;
+  if (!Number.isFinite(passes) || passes < 1) return null;
+  return GENRE_RETRY_MS;
 }
 
 export type MatchStepState = 'idle' | 'active' | 'done';

@@ -3,6 +3,19 @@ const USER_AGENT = 'TrackTidy/0.1 +https://www.track-tidy.com';
 /** Authenticated Discogs allows about 60 searches a minute. One second between calls stays under that. */
 export const DISCOGS_GAP_MS = 1100;
 
+/** One Discogs search may take this long. A faster answer comes back immediately. */
+export const DISCOGS_SEARCH_MS = 30000;
+
+/** Answer before the platform cuts the function at 60s, once a style is already in hand. */
+const ANSWER_BUDGET_MS = 50000;
+
+/** How long this search may run without pushing the function past the answer budget. */
+function searchWaitMs(started) {
+  const left = ANSWER_BUDGET_MS - (Date.now() - started);
+  if (left < 1000) return 0;
+  return Math.min(DISCOGS_SEARCH_MS, left);
+}
+
 /** Wait so the next Discogs search starts at least gapMs after the previous one. */
 export function createDiscogsGate(gapMs = DISCOGS_GAP_MS) {
   let chain = Promise.resolve();
@@ -23,9 +36,9 @@ export function createDiscogsGate(gapMs = DISCOGS_GAP_MS) {
 
 const paceDiscogs = process.env.VITEST ? () => Promise.resolve() : createDiscogsGate();
 
-async function discogsSearch(fetchImpl, params, headers) {
+async function discogsSearch(fetchImpl, params, headers, timeoutMs = DISCOGS_SEARCH_MS) {
   await paceDiscogs();
-  const signal = typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function' ? AbortSignal.timeout(12000) : undefined;
+  const signal = typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function' ? AbortSignal.timeout(timeoutMs) : undefined;
   return fetchImpl(`https://api.discogs.com/database/search?${params}`, signal ? { headers, signal } : { headers });
 }
 
@@ -243,6 +256,7 @@ export function nameFromDiscogsResults(text, payload) {
 }
 
 export async function handleDiscogsFile(fileRaw, token, fetchImpl = fetch) {
+  const started = Date.now();
   const residue = fileResidue(fileRaw);
   if (!residue) return { status: 400, body: { styles: [], artist: '', title: '', error: 'A filename is required.' } };
   if (typeof token !== 'string' || token.trim() === '') {
@@ -254,9 +268,13 @@ export async function handleDiscogsFile(fileRaw, token, fetchImpl = fetch) {
     'User-Agent': USER_AGENT,
   };
   const params = new URLSearchParams({ type: 'release', q: residue.slice(0, 200), per_page: '10' });
+  const waitMs = searchWaitMs(started);
+  if (waitMs < 1000) {
+    return { status: 502, body: { styles: [], artist: '', title: '', error: 'Discogs could not be reached. Try again.' } };
+  }
   let response;
   try {
-    response = await discogsSearch(fetchImpl, params, headers);
+    response = await discogsSearch(fetchImpl, params, headers, waitMs);
   } catch {
     return { status: 502, body: { styles: [], artist: '', title: '', error: 'Discogs could not be reached. Try again.' } };
   }
@@ -274,14 +292,14 @@ export async function handleDiscogsFile(fileRaw, token, fetchImpl = fetch) {
   }
   const split = nameFromDiscogsResults(residue, payload);
   if (!split) return { status: 200, body: { styles: [], album: '', cover: '', artist: '', title: '' } };
-  const found = await handleDiscogsGenre(split.artist, split.title, token, fetchImpl);
+  const found = await handleDiscogsGenre(split.artist, split.title, token, fetchImpl, started);
   return {
     status: found.status,
     body: { ...found.body, artist: split.artist, title: split.title },
   };
 }
 
-export async function handleDiscogsGenre(artistRaw, titleRaw, token, fetchImpl = fetch) {
+export async function handleDiscogsGenre(artistRaw, titleRaw, token, fetchImpl = fetch, started = Date.now()) {
   const artist = String(artistRaw ?? '').trim().slice(0, 200);
   const title = String(titleRaw ?? '').trim().slice(0, 200);
   if (!artist || !title) {
@@ -302,6 +320,12 @@ export async function handleDiscogsGenre(artistRaw, titleRaw, token, fetchImpl =
     return null;
   };
   for (const [name, song] of discogsQueries(artist, title)) {
+    const waitMs = searchWaitMs(started);
+    // A later album search must not throw away a style the first search already returned.
+    if (last.body.styles.length > 0 && waitMs < DISCOGS_SEARCH_MS) return last;
+    if (waitMs < 1000) {
+      return keep() ?? { status: 502, body: { styles: [], error: 'Discogs could not be reached. Try again.' } };
+    }
     const params = new URLSearchParams({
       type: 'release',
       artist: name,
@@ -310,7 +334,7 @@ export async function handleDiscogsGenre(artistRaw, titleRaw, token, fetchImpl =
     });
     let response;
     try {
-      response = await discogsSearch(fetchImpl, params, headers);
+      response = await discogsSearch(fetchImpl, params, headers, waitMs);
     } catch {
       return keep() ?? { status: 502, body: { styles: [], error: 'Discogs could not be reached. Try again.' } };
     }

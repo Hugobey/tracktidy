@@ -1134,7 +1134,7 @@ export default function LibraryPage() {
     return false;
   }
 
-  /** Discogs, iTunes, Deezer, and Last.fm fill the album, the genre, and the cover. A dropped lookup is asked again. An empty genre is walked again after the crate moves on. Only a 429 waits a minute. */
+  /** Discogs runs first. iTunes, Deezer, and Last.fm fill whatever Discogs left empty. An empty genre is asked again until a label is written. Only a 429 waits a minute. */
   function scheduleMatchNames() {
     if (!hydratedRef.current || kindRef.current !== 'files') return;
     if (draining.current) return;
@@ -1213,16 +1213,14 @@ export default function LibraryPage() {
           } else if (!trackNeedsGenre(next)) {
             blankPasses.current.delete(next.id);
           }
-          const wait = transportRetry ? matchRetryDelay(failures) : later;
+          let wait = transportRetry ? matchRetryDelay(failures) : later;
+          if (wait === null && !discogsBusy && trackNeedsGenre(next)) wait = 20000;
           if (wait !== null) {
             matchNotBefore.current.set(next.id, Date.now() + wait);
             armMatchRetry();
           } else matchNotBefore.current.delete(next.id);
-          if (discogsBusy) {
-            if (trackNeedsGenre(next)) noteGenreMiss(next.id);
-          } else if (!transportRetry && later === null && (needsGenre || trackNeedsGenre(current))) {
-            genreDone.current.add(next.id);
-          }
+          if (discogsBusy && trackNeedsGenre(next)) noteGenreMiss(next.id);
+          if (!trackNeedsGenre(next)) genreDone.current.add(next.id);
           if (needsName && !transportRetry) {
             const nameMissed = discogsBusy && (decision.lookupFailed || decision.albumLookupFailed === true);
             const albumDone = noteAlbumAttempt(current.id, nameMissed);

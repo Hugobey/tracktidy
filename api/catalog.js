@@ -2,7 +2,7 @@ import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
 
 const USER_AGENT = 'TrackTidy/0.1 +https://www.track-tidy.com';
-const SOURCE_MS = 8000;
+const SOURCE_MS = 20000;
 const CHROME_BINARIES = [
   '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
   '/Applications/Chromium.app/Contents/MacOS/Chromium',

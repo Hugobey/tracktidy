@@ -1,5 +1,7 @@
 export const DISCOGS_GAP_MS: number;
 
+export const DISCOGS_SEARCH_MS: number;
+
 export function createDiscogsGate(gapMs?: number): () => Promise<void>;
 
 export function discogsStyleNames(payload: unknown): string[];
@@ -29,4 +31,5 @@ export function handleDiscogsGenre(
   titleRaw: unknown,
   token: string | undefined,
   fetchImpl?: typeof fetch,
+  started?: number,
 ): Promise<{ status: number; body: { styles: string[]; album?: string; cover?: string; error?: string } }>;

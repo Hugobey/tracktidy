@@ -33,7 +33,7 @@ export function createDiscogsQueue(gapMs: number) {
 }
 
 const DISCOGS_GAP_MS = 1100;
-const DISCOGS_FETCH_MS = 45000;
+const DISCOGS_FETCH_MS = 70000;
 const enqueueDiscogs = createDiscogsQueue(import.meta.env.VITEST ? 0 : DISCOGS_GAP_MS);
 
 function discogsRequest(): RequestInit {

@@ -152,6 +152,33 @@ describe('Discogs genre lookup', () => {
     expect(result.body.cover).toBe('https://i.discogs.com/rhide.jpg');
   });
 
+  it('returns a style already found when another 30s search would miss the platform limit', async () => {
+    let calls = 0;
+    const result = await handleDiscogsGenre(
+      'Romanthony',
+      'Bring U Up (PBR Streetgang Remix)',
+      'token-test',
+      () => {
+        calls += 1;
+        return Promise.resolve(
+          jsonResponse({
+            results: [
+              {
+                title: 'Romanthony - Bring U Up',
+                format: ['12"', 'Single'],
+                style: ['House', 'Deep House'],
+              },
+            ],
+          }),
+        );
+      },
+      Date.now() - 25000,
+    );
+    expect(calls).toBe(1);
+    expect(result.status).toBe(200);
+    expect(result.body.styles).toEqual(['House', 'Deep House']);
+  });
+
   it('does not stop on a style when the studio album is still missing', async () => {
     let calls = 0;
     await handleDiscogsGenre('Kavinsky', 'Nightcall (Original Mix)', 'token-test', () => {
