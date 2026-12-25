@@ -22,7 +22,9 @@ import {
   copyHasDash,
   dismissCheckoutToast,
   dismissNudge,
+  checkoutSessionIdFromValue,
   isCheckoutSessionId,
+  readCheckoutSessionId,
   nudgeVisible,
   libraryLockedNote,
   clearProLicense,
@@ -477,6 +479,9 @@ describe('pro storage', () => {
     const sessionId = 'cs_test_a1B2c3D4e5';
     expect(isCheckoutSessionId(sessionId)).toBe(true);
     expect(isCheckoutSessionId('not-a-session')).toBe(false);
+    expect(checkoutSessionIdFromValue(`${sessionId}.`)).toBe(sessionId);
+    expect(readCheckoutSessionId(`https://www.track-tidy.com/pro?session_id=${sessionId}.`)).toBe(sessionId);
+    expect(readCheckoutSessionId('https://www.track-tidy.com/pro?session_id=not-a-session.')).toBeNull();
     expect(checkoutReturnPath(sessionId)).toBe(`/pro?upgrade=success&session_id=${sessionId}`);
     const first = claimCheckoutReturn(
       `https://www.track-tidy.com/pro?upgrade=success&session_id=${sessionId}`,
@@ -613,6 +618,28 @@ describe('stripe restore', () => {
         fetchImpl: confirmFetch,
       }),
     ).toMatchObject({ status: 200, body: { pro: false } });
+    const dottedCalls: string[] = [];
+    const dottedFetch = (async (input: RequestInfo | URL) => {
+      const url = String(input);
+      dottedCalls.push(url);
+      if (url.endsWith('/cs_test_dotted123')) {
+        return new Response(
+          JSON.stringify({ status: 'complete', payment_status: 'paid', customer_details: { email: 'dj@example.com' } }),
+          { status: 200 },
+        );
+      }
+      return new Response(JSON.stringify({ data: [] }), { status: 200 });
+    }) as typeof fetch;
+    expect(
+      await handleConfirmCheckout({
+        sessionId: 'cs_test_dotted123.',
+        reference: '',
+        secret: 'sk_test_example',
+        fetchImpl: dottedFetch,
+      }),
+    ).toMatchObject({ status: 200, body: { pro: true, email: 'dj@example.com' } });
+    expect(dottedCalls[0]).toContain('/cs_test_dotted123');
+    expect(dottedCalls[0]?.endsWith('.')).toBe(false);
   });
 });
 

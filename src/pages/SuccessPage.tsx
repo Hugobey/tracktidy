@@ -7,7 +7,7 @@ import { SiteFooter } from '../components/SiteFooter.tsx';
 import { SiteHead } from '../components/SiteHead.tsx';
 import { SiteNav } from '../components/SiteNav.tsx';
 import { usePro } from '../components/pro-context.ts';
-import { checkoutReturnPath, isCheckoutSessionId } from '../lib/pro.ts';
+import { checkoutReturnPath, checkoutSessionIdFromValue } from '../lib/pro.ts';
 
 function validEmail(value: string): boolean {
   return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value.trim());
@@ -17,10 +17,7 @@ export default function SuccessPage() {
   const pro = usePro();
   const navigate = useNavigate();
   const { search } = useLocation();
-  const sessionId = (() => {
-    const value = new URLSearchParams(search).get('session_id')?.trim() ?? '';
-    return isCheckoutSessionId(value) ? value : null;
-  })();
+  const sessionId = checkoutSessionIdFromValue(new URLSearchParams(search).get('session_id') ?? '');
   const [email, setEmail] = useState(pro.email);
   const [note, setNote] = useState('Restore Track Tidy Pro with the email from your Stripe receipt.');
   const [busy, setBusy] = useState(false);

@@ -224,14 +224,22 @@ export function isCheckoutSessionId(value: string): boolean {
   return /^cs_[A-Za-z0-9_]{8,}$/.test(value);
 }
 
+/**
+ * The Payment Link return ends with a period after `{CHECKOUT_SESSION_ID}`.
+ * The period is not part of the session Stripe created.
+ */
+export function checkoutSessionIdFromValue(value: string): string | null {
+  const sessionId = value.trim().replace(/\.+$/, '');
+  return isCheckoutSessionId(sessionId) ? sessionId : null;
+}
+
 export function checkoutReturnPath(sessionId: string): string {
   return `/pro?upgrade=success&session_id=${encodeURIComponent(sessionId)}`;
 }
 
 export function readCheckoutSessionId(href: string): string | null {
   try {
-    const sessionId = new URL(href).searchParams.get('session_id')?.trim() ?? '';
-    return isCheckoutSessionId(sessionId) ? sessionId : null;
+    return checkoutSessionIdFromValue(new URL(href).searchParams.get('session_id') ?? '');
   } catch {
     return null;
   }

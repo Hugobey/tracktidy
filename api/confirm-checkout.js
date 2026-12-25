@@ -34,7 +34,7 @@ function paidBody(session) {
  * A 100% promo code is complete and grants Pro. An open session does not.
  */
 export async function handleConfirmCheckout({ sessionId, reference, secret, fetchImpl = fetch }) {
-  const id = String(sessionId ?? '').trim();
+  const id = String(sessionId ?? '').trim().replace(/\.+$/, '');
   const ref = String(reference ?? '').trim();
   if (!id && !ref) return { status: 400, body: { pro: false, error: 'Missing checkout session.' } };
   if (id && !SESSION_ID.test(id)) return { status: 400, body: { pro: false, error: 'Missing checkout session.' } };
