@@ -23,7 +23,7 @@ import {
 } from '../src/lib/device.ts';
 import { posthogHost, posthogKey, stripUrlQuery, DEFAULT_POSTHOG_HOST } from '../src/lib/posthog-config.ts';
 import { bindPostHogClient, captureProductEvent, resetPostHogForTests, stopPostHog } from '../src/lib/posthog-client.ts';
-import { readConsent, writeConsent } from '../src/lib/consent.ts';
+import { analyticsConsentGranted, readConsent, writeConsent } from '../src/lib/consent.ts';
 import {
   LEGAL_NOTICE_WITHHELD,
   PUBLISHER,
@@ -168,8 +168,10 @@ describe('consent storage', () => {
       },
     };
     expect(readConsent(storage)).toBe('unknown');
+    expect(analyticsConsentGranted(storage)).toBe(true);
     writeConsent('rejected', storage);
     expect(readConsent(storage)).toBe('rejected');
+    expect(analyticsConsentGranted(storage)).toBe(false);
     writeConsent('accepted', storage);
     expect(readConsent(storage)).toBe('accepted');
     memory.set('tracktidy.consent', 'maybe');

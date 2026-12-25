@@ -23,6 +23,11 @@ export function readConsent(storage: ConsentStorage | null = browserStorage()): 
   return 'unknown';
 }
 
+/** A visit with no stored choice is measured. Reject is the off switch. */
+export function analyticsConsentGranted(storage: ConsentStorage | null = browserStorage()): boolean {
+  return readConsent(storage) !== 'rejected';
+}
+
 export function writeConsent(status: Exclude<ConsentStatus, 'unknown'>, storage: ConsentStorage | null = browserStorage()): void {
   try {
     storage?.setItem(CONSENT_KEY, status);

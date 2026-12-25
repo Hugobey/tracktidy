@@ -1,4 +1,4 @@
-import { readConsent } from './consent.ts';
+import { analyticsConsentGranted } from './consent.ts';
 import { isOwnerDevice } from './device.ts';
 import { captureProductEvent } from './posthog-client.ts';
 import { siteOrigin } from './site.ts';
@@ -175,7 +175,7 @@ export function disableAnalytics(): void {
 
 export function trackPageView(pathname: string): void {
   if (!shouldRecordAnalytics()) return;
-  if (readConsent() !== 'accepted') return;
+  if (!analyticsConsentGranted()) return;
   if (!measurementId()) return;
   const path = pathname.startsWith('/') ? pathname : `/${pathname}`;
   const now = Date.now();
@@ -194,7 +194,7 @@ export function trackEvent(name: AnalyticsEvent, params?: Record<string, string>
   const safe = sanitizeEvent(name, params);
   if (!safe) return;
   if (!shouldRecordAnalytics()) return;
-  if (readConsent() !== 'accepted') return;
+  if (!analyticsConsentGranted()) return;
   const key = `${name}:${JSON.stringify(safe)}`;
   const now = Date.now();
   if (key === lastEventKey && now - lastEventAt < 400) return;

@@ -1,13 +1,10 @@
 import { Link } from 'react-router-dom';
 import { PUBLISHER } from '../legal/publisher.ts';
 import { Logo } from './Logo.tsx';
-import { useConsent } from './consent-context.ts';
 
 const COPYRIGHT_YEAR = 2026;
 
 export function SiteFooter() {
-  const { openSettings } = useConsent();
-
   return (
     <footer className="footer">
       <div className="wrap footer-grid">
@@ -35,9 +32,6 @@ export function SiteFooter() {
           <Link to="/privacy-policy">Privacy policy</Link>
           <Link to="/terms-of-use">Terms of use</Link>
           <Link to="/cookie-policy">Cookie policy</Link>
-          <button type="button" onClick={openSettings}>
-            Cookie settings
-          </button>
         </nav>
       </div>
       <p className="footer-copy">© {COPYRIGHT_YEAR} TrackTidy</p>

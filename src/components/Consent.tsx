@@ -6,7 +6,7 @@ import { ConsentContext, type ConsentContextValue } from './consent-context.ts';
 
 export function ConsentProvider({ children }: { children: ReactNode }) {
   const [status, setStatus] = useState<ConsentStatus>(() => readConsent());
-  const [panelOpen, setPanelOpen] = useState(() => readConsent() === 'unknown');
+  const [panelOpen, setPanelOpen] = useState(false);
 
   const value = useMemo<ConsentContextValue>(
     () => ({
