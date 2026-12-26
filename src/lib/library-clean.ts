@@ -130,28 +130,69 @@ export function patternReviewFields(tokens: readonly { id: string; on: boolean }
   return required;
 }
 
-/** First waits after a dropped connection. Later misses keep asking every GENRE_RETRY_MS. A 429 uses the crate-wide wait. */
+/** First waits after a dropped connection. Later misses wait GENRE_RETRY_MS until the cap. A 429 uses the crate-wide wait. */
 const MATCH_RETRY_WAITS = [4000, 12000];
 
 /** Gap before the same track asks Discogs, then the other catalogs, again. */
 export const GENRE_RETRY_MS = 20000;
 
+/** Automatic catalog asks for one track. The next miss shows Retry on the row. */
+export const MATCH_AUTO_LIMIT = 6;
+
+/** Automatic decode or tempo misses. The next miss shows Retry on the row. */
+export const ANALYSIS_AUTO_LIMIT = 3;
+
+const ANALYSIS_RETRY_WAITS = [4000, 12000];
+
+/** What the row is doing while a lookup or a measurement is unfinished. */
+export type RowAttention = 'checking' | 'retrying' | 'paused';
+
 /**
  * Wait before asking this track again.
- * `failures` is how many times the lookup dropped. The asks keep going until a genre is written.
+ * `failures` is how many times the lookup dropped. Past MATCH_AUTO_LIMIT the row waits for Retry.
  */
 export function matchRetryDelay(failures: number): number | null {
-  if (!Number.isFinite(failures) || failures < 1) return null;
+  if (!Number.isFinite(failures) || failures < 1 || failures > MATCH_AUTO_LIMIT) return null;
   return MATCH_RETRY_WAITS[failures - 1] ?? GENRE_RETRY_MS;
 }
 
 /**
  * Wait before filling a genre cell that is still empty.
- * `passes` is how many finished lookups left it blank. The asks keep going until a genre is written.
+ * `passes` is how many finished lookups left it blank. Past MATCH_AUTO_LIMIT the row waits for Retry.
  */
 export function blankFillDelay(passes: number): number | null {
-  if (!Number.isFinite(passes) || passes < 1) return null;
+  if (!Number.isFinite(passes) || passes < 1 || passes > MATCH_AUTO_LIMIT) return null;
   return GENRE_RETRY_MS;
+}
+
+/**
+ * Wait before reading tempo or the waveform again.
+ * `tries` counts misses. The third miss stops and the row shows Retry.
+ */
+export function analysisRetryDelay(tries: number): number | null {
+  if (!Number.isFinite(tries) || tries < 1 || tries >= ANALYSIS_AUTO_LIMIT) return null;
+  return ANALYSIS_RETRY_WAITS[tries - 1] ?? GENRE_RETRY_MS;
+}
+
+/** A quiet mix, not a dropped connection. Do not retry this answer. */
+export function isTonalMiss(message: string): boolean {
+  return message.toLowerCase().includes('not enough tonal');
+}
+
+export type CrateLink = 'offline' | 'paused' | 'busy' | 'waiting';
+
+/** One crate line. Offline wins, then a row that needs Retry, then a busy catalog, then an automatic wait. */
+export function crateLinkNote(input: {
+  offline: boolean;
+  paused: boolean;
+  busy: boolean;
+  waiting: boolean;
+}): CrateLink | null {
+  if (input.offline) return 'offline';
+  if (input.paused) return 'paused';
+  if (input.busy) return 'busy';
+  if (input.waiting) return 'waiting';
+  return null;
 }
 
 export type MatchStepState = 'idle' | 'active' | 'done';

@@ -1,7 +1,14 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { CoverImage, CoverPlaceholder } from './CoverPlaceholder.tsx';
 import { GenreSelector } from './GenreSelector.tsx';
-import { libraryFieldsDiffer, visibleLibraryStatus, type LibraryMark, type ReviewField, type WaveBand } from '../lib/library-clean.ts';
+import {
+  libraryFieldsDiffer,
+  visibleLibraryStatus,
+  type LibraryMark,
+  type ReviewField,
+  type RowAttention,
+  type WaveBand,
+} from '../lib/library-clean.ts';
 import { isPreviewPlaying, subscribePreview, togglePreview } from '../lib/preview-audio.ts';
 import { PRO_COPY } from '../lib/pro.ts';
 import type { CrateLibraryRow } from '../types/track.ts';
@@ -35,7 +42,17 @@ export function SelectBox({
   return <input ref={ref} className="lib-check" type="checkbox" aria-label={label} checked={checked} onChange={onChange} />;
 }
 
-function StatusMark({ status, analysing, failed }: { status: LibraryMark; analysing: boolean; failed?: boolean }) {
+function StatusMark({
+  status,
+  analysing,
+  failed,
+  label,
+}: {
+  status: LibraryMark;
+  analysing: boolean;
+  failed?: boolean;
+  label?: string;
+}) {
   if (failed) {
     return (
       <span className="lib-mark lib-mark-failed" role="img" aria-label={PRO_COPY.libraryFailed} title={PRO_COPY.libraryFailed}>
@@ -46,8 +63,9 @@ function StatusMark({ status, analysing, failed }: { status: LibraryMark; analys
     );
   }
   if (analysing) {
+    const name = label || PRO_COPY.libraryChecking;
     return (
-      <span className="lib-mark lib-mark-pending" role="img" aria-label={PRO_COPY.libraryChecking} title={PRO_COPY.libraryChecking}>
+      <span className="lib-mark lib-mark-pending" role="img" aria-label={name} title={name}>
         <svg className="lib-spin" viewBox="0 0 16 16" aria-hidden="true">
           <circle cx="8" cy="8" r="5.5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeDasharray="20 12" strokeLinecap="round" />
         </svg>
@@ -291,6 +309,8 @@ export function CrateRow({
   onReset,
   onEdit,
   onStop,
+  onRetry,
+  attention,
   reviewFields,
   duplicate = false,
 }: {
@@ -302,6 +322,8 @@ export function CrateRow({
   onReset: () => void;
   onEdit: () => void;
   onStop: () => void;
+  onRetry?: () => void;
+  attention?: RowAttention;
   reviewFields?: readonly ReviewField[];
   duplicate?: boolean;
 }) {
@@ -358,6 +380,9 @@ export function CrateRow({
 
   const status = visibleLibraryStatus(row, reviewFields);
   const dirty = libraryFieldsDiffer(row.fields, row.cleaned);
+  const spinning = attention === 'checking' || attention === 'retrying' || (row.analysing && !row.failed);
+  const progressWord = attention === 'retrying' ? PRO_COPY.libraryRetrying : spinning ? PRO_COPY.libraryChecking : null;
+  const showFailed = row.failed && !spinning;
   return (
     <div
       className={`${rowClass(row, status, duplicate)}${playing ? ' lib-row-playing' : ''}`}
@@ -366,8 +391,9 @@ export function CrateRow({
       data-track={row.id}
       data-status={status}
       data-scanning={row.scanning ? 'true' : 'false'}
-      data-failed={row.failed ? 'true' : 'false'}
-      title={row.failed ? PRO_COPY.libraryFailed : undefined}
+      data-failed={showFailed ? 'true' : 'false'}
+      data-attention={attention ?? 'idle'}
+      title={showFailed ? PRO_COPY.libraryFailed : undefined}
       onClick={(event) => {
         const target = event.target;
         if (!(target instanceof Element)) return;
@@ -380,23 +406,29 @@ export function CrateRow({
       </span>
       <span role="cell" className="lib-status">
         <StatusMark
-          key={row.failed ? 'failed' : row.analysing ? 'busy' : status}
+          key={showFailed ? 'failed' : spinning ? 'busy' : status}
           status={status}
-          analysing={row.analysing}
-          failed={row.failed}
+          analysing={spinning}
+          failed={showFailed}
+          label={progressWord ?? undefined}
         />
-        {status === 'review' && !row.failed ? <span className="lib-review-tag">Review</span> : null}
-        {status === 'cleaned' && !row.failed ? (
+        {progressWord ? (
+          <span className={attention === 'retrying' ? 'lib-status-word lib-status-retry' : 'lib-status-word lib-status-checking'}>
+            {progressWord}
+          </span>
+        ) : null}
+        {status === 'review' && !showFailed && !attention ? <span className="lib-review-tag">Review</span> : null}
+        {status === 'cleaned' && !showFailed && !attention ? (
           <span className="lib-status-word lib-status-cleaned" title={PRO_COPY.libraryCleanedHint}>
             {PRO_COPY.libraryCleaned}
           </span>
         ) : null}
-        {status === 'edited' && !row.failed ? (
+        {status === 'edited' && !showFailed && !attention ? (
           <span className="lib-status-word lib-status-edited" title={PRO_COPY.libraryEditedHint}>
             {PRO_COPY.libraryEdited}
           </span>
         ) : null}
-        {duplicate && !row.failed ? <span className="lib-duplicate-tag">Duplicate</span> : null}
+        {duplicate && !showFailed && !attention ? <span className="lib-duplicate-tag">Duplicate</span> : null}
         {row.scanning ? <span className="sr-only">{`Reading ${row.sourceName}`}</span> : null}
       </span>
       <span role="cell" className="lib-track lib-morph">
@@ -465,6 +497,18 @@ export function CrateRow({
         {row.filename || 'Filename needs a token'}
       </span>
       <span role="cell" className="lib-actions lib-morph">
+        {attention === 'paused' && onRetry ? (
+          <button
+            className="lib-action lib-action-retry"
+            type="button"
+            onClick={(event) => {
+              event.stopPropagation();
+              onRetry();
+            }}
+          >
+            {PRO_COPY.libraryRetry}
+          </button>
+        ) : null}
         {row.scanning || row.analysing ? <StopControl onStop={onStop} /> : null}
         {dirty ? (
           <button className="lib-action lib-action-reset" type="button" aria-label="Reset track" onClick={onReset}>

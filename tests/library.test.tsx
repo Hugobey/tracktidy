@@ -340,6 +340,7 @@ describe('pro library page', () => {
       />,
     );
     expect(busy).toContain('data-status="pending"');
+    expect(busy).toContain('>Checking<');
     expect(busy).not.toContain('lib-row-review');
     expect(busy).not.toContain('lib-review-tag');
 
@@ -358,6 +359,41 @@ describe('pro library page', () => {
     expect(failed).toContain('lib-row-failed');
     expect(failed).not.toContain('lib-row-review');
     expect(failed).not.toContain('lib-review-tag');
+
+    const retrying = renderToStaticMarkup(
+      <CrateRow
+        row={liveRow()}
+        attention="retrying"
+        selected={false}
+        onToggle={() => undefined}
+        onField={() => undefined}
+        onRemove={() => undefined}
+        onReset={() => undefined}
+        onEdit={() => undefined}
+        onStop={() => undefined}
+      />,
+    );
+    expect(retrying).toContain('>Retrying<');
+    expect(retrying).toContain('lib-spin');
+    expect(retrying).not.toContain('>Cleaned<');
+
+    const paused = renderToStaticMarkup(
+      <CrateRow
+        row={liveRow()}
+        attention="paused"
+        selected={false}
+        onToggle={() => undefined}
+        onField={() => undefined}
+        onRemove={() => undefined}
+        onReset={() => undefined}
+        onEdit={() => undefined}
+        onStop={() => undefined}
+        onRetry={() => undefined}
+      />,
+    );
+    expect(paused).toContain('>Retry<');
+    expect(paused).toContain('lib-action-retry');
+    expect(paused).not.toContain('>Cleaned<');
   });
 
 });

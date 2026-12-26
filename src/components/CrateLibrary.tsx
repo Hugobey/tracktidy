@@ -1,7 +1,14 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { GenreSelector } from './GenreSelector.tsx';
 import { CrateRow, SelectBox } from './CrateRow.tsx';
-import { FREE_LOCK_PEEK, LIBRARY_PAGE, LIBRARY_ROW_HEIGHT, libraryWindow, type ReviewField } from '../lib/library-clean.ts';
+import {
+  FREE_LOCK_PEEK,
+  LIBRARY_PAGE,
+  LIBRARY_ROW_HEIGHT,
+  libraryWindow,
+  type ReviewField,
+  type RowAttention,
+} from '../lib/library-clean.ts';
 import { libraryLockedNote, PRO_COPY } from '../lib/pro.ts';
 import type { CrateLibraryRow } from '../types/track.ts';
 import type { TrackFields } from '../lib/types.ts';
@@ -36,6 +43,8 @@ export function CrateLibrary({
   onVisibleIds,
   reviewFields,
   duplicateIds,
+  rowAttention,
+  onRetry,
 }: {
   rows: CrateLibraryRow[];
   selected: Set<string>;
@@ -67,6 +76,8 @@ export function CrateLibrary({
   onVisibleIds?: (ids: string[]) => void;
   reviewFields?: readonly ReviewField[];
   duplicateIds?: ReadonlySet<string>;
+  rowAttention?: ReadonlyMap<string, RowAttention>;
+  onRetry?: (id: string) => void;
 }) {
   const openRows = rows.filter((row) => !lockedIds.has(row.id));
   const lockedRows = rows.filter((row) => lockedIds.has(row.id));
@@ -163,6 +174,8 @@ export function CrateLibrary({
                 onReset={() => onReset(row.id)}
                 onEdit={() => onEdit(row.id)}
                 onStop={() => onStop(row.id)}
+                onRetry={onRetry ? () => onRetry(row.id) : undefined}
+                attention={rowAttention?.get(row.id)}
                 reviewFields={reviewFields}
                 duplicate={duplicateIds?.has(row.id) ?? false}
               />

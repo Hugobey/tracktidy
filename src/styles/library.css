@@ -528,7 +528,8 @@
 .lib-row:hover .lib-action,
 .lib-row:focus-within .lib-action,
 .lib-action-confirm,
-.lib-action-stop { opacity: 1; }
+.lib-action-stop,
+.lib-action-retry { opacity: 1; }
 
 .lib-action-reset { opacity: 0.55; }
 
@@ -541,6 +542,19 @@
 
 .lib-action-stop:hover,
 .lib-action-stop:focus-visible { color: #fca5a5; }
+
+.lib-action-retry {
+  border-color: color-mix(in srgb, var(--lib-review) 70%, var(--lib-line));
+  color: var(--lib-review);
+  white-space: nowrap;
+}
+
+.lib-action-retry:hover,
+.lib-action-retry:focus-visible {
+  border-color: var(--lib-review);
+  background: color-mix(in srgb, var(--lib-review) 14%, transparent);
+  color: var(--lib-review);
+}
 
 .lib-action-confirm {
   border-color: #b91c1c;
@@ -792,6 +806,8 @@
 
 .lib-review-tag { color: var(--lib-review); }
 .lib-status-cleaned { color: var(--lib-cleaned); }
+.lib-status-checking { color: var(--lib-cleaned); }
+.lib-status-retry { color: var(--lib-review); }
 .lib-status-edited { color: var(--lib-edited); }
 .lib-duplicate-tag { color: var(--lib-art); }
 

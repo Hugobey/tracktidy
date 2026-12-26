@@ -1,18 +1,50 @@
 import { describe, expect, it } from 'vitest';
-import { GENRE_RETRY_MS, blankFillDelay, matchRetryDelay } from '../src/lib/library-clean.ts';
+import {
+  ANALYSIS_AUTO_LIMIT,
+  GENRE_RETRY_MS,
+  MATCH_AUTO_LIMIT,
+  analysisRetryDelay,
+  blankFillDelay,
+  crateLinkNote,
+  isTonalMiss,
+  matchRetryDelay,
+} from '../src/lib/library-clean.ts';
 
 describe('match retry', () => {
-  it('asks a dropped lookup again until a genre is written', () => {
+  it('retries a dropped lookup a few times, then stops for the row button', () => {
     expect(matchRetryDelay(1)).toBe(4000);
     expect(matchRetryDelay(2)).toBe(12000);
     expect(matchRetryDelay(3)).toBe(GENRE_RETRY_MS);
-    expect(matchRetryDelay(8)).toBe(GENRE_RETRY_MS);
+    expect(matchRetryDelay(MATCH_AUTO_LIMIT)).toBe(GENRE_RETRY_MS);
+    expect(matchRetryDelay(MATCH_AUTO_LIMIT + 1)).toBeNull();
+    expect(matchRetryDelay(8)).toBeNull();
     expect(matchRetryDelay(0)).toBeNull();
   });
 
-  it('keeps walking an empty genre until a label is written', () => {
+  it('walks an empty genre a few times, then stops for the row button', () => {
     expect(blankFillDelay(1)).toBe(GENRE_RETRY_MS);
-    expect(blankFillDelay(6)).toBe(GENRE_RETRY_MS);
+    expect(blankFillDelay(MATCH_AUTO_LIMIT)).toBe(GENRE_RETRY_MS);
+    expect(blankFillDelay(MATCH_AUTO_LIMIT + 1)).toBeNull();
     expect(blankFillDelay(0)).toBeNull();
+  });
+
+  it('retries a tempo or decode miss twice, then stops', () => {
+    expect(analysisRetryDelay(1)).toBe(4000);
+    expect(analysisRetryDelay(2)).toBe(12000);
+    expect(analysisRetryDelay(ANALYSIS_AUTO_LIMIT)).toBeNull();
+    expect(analysisRetryDelay(0)).toBeNull();
+  });
+
+  it('treats a quiet mix as a finished answer', () => {
+    expect(isTonalMiss('Not enough tonal information to estimate a key.')).toBe(true);
+    expect(isTonalMiss('Tempo detection took too long and was stopped.')).toBe(false);
+  });
+
+  it('picks one crate line, with offline ahead of a paused row', () => {
+    expect(crateLinkNote({ offline: true, paused: true, busy: true, waiting: true })).toBe('offline');
+    expect(crateLinkNote({ offline: false, paused: true, busy: true, waiting: true })).toBe('paused');
+    expect(crateLinkNote({ offline: false, paused: false, busy: true, waiting: true })).toBe('busy');
+    expect(crateLinkNote({ offline: false, paused: false, busy: false, waiting: true })).toBe('waiting');
+    expect(crateLinkNote({ offline: false, paused: false, busy: false, waiting: false })).toBeNull();
   });
 });
