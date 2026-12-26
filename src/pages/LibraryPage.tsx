@@ -1464,8 +1464,12 @@ export default function LibraryPage() {
     setQueued(queueRef.current.length);
     setNote(null);
     setFilter('all');
+    const total = rowsRef.current.length + queueRef.current.length;
+    // One explanation, on the add that crosses the free 50. A later add stays quiet.
+    const pastFree = !proRef.current && already <= FREE_LIBRARY_LIMIT && total > FREE_LIBRARY_LIMIT;
     wantMore.current = true;
     await ensureDrain();
+    if (pastFree) void askUpgrade(PRO_COPY.libraryOverflow);
   }
 
   useEffect(() => {

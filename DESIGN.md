@@ -81,7 +81,7 @@ The page sits on the app background: blue radial washes and the faint vertical g
 - Use the four tracks already in `DEMO_LIBRARY`. Do not invent a sample crate.
 - Say tempo is measured, key is estimated, and genre comes from the tag or, if empty, from the filename, album, or comment.
 - Say MP3 only, 100 MB, original file not overwritten, audio not re-encoded, no Rekordbox or Serato sync.
-- Say Pro is $7.99 for a month: the rest of the crate, bulk edits, and a ZIP. The editor is free. The first 50 crate rows stay editable. Downloading a crate track or a ZIP stays on Pro. Do not mention a renewal.
+- Say Pro is $7.99 for a month: the rest of the crate, bulk edits, and a ZIP. The editor is free. The first 50 crate rows stay editable. A free drop past 50 opens the upgrade card once and says why the rest stay locked. Downloading a crate track or a ZIP stays on Pro. Do not mention a renewal.
 - Keep `#upload` redirecting to `/app`. Do not mount a file input on `/`.
 
 ## Do not

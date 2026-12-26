@@ -87,9 +87,11 @@ describe('pro copy', () => {
     expect(PRO_COPY.library).toBe('Library');
     expect(PRO_COPY.libraryTitle).toBe('Your crate.');
     expect(PRO_COPY.libraryLimit).toBe('Free Preview keeps the first 50 tracks clear. Track Tidy Pro unlocks the rest of the crate.');
-    expect(PRO_COPY.libraryExport).toBe(
-      'Your crate is prepped and ready. Unlock Track Tidy Pro to export your cleaned playlist as a ZIP',
+    expect(PRO_COPY.libraryOverflow).toBe(
+      'You added more than 50 tracks. The first 50 stay editable. The rest stay locked until Track Tidy Pro.',
     );
+    expect(PRO_COPY.libraryExport).toBe('Downloading this crate as a ZIP stays on Track Tidy Pro.');
+    expect(PRO_COPY.libraryTrackDownload).toBe('Downloading this track from the crate stays on Track Tidy Pro.');
     expect(PRO_COPY.libraryBrowse).toBe('Or press to browse. One track or a playlist. Free Preview keeps the first 50 clear.');
     expect(PRO_COPY.crateNudge).toBe('Prepping a whole set? Drop your entire folder to auto-clean tags at once.');
     expect(PRO_COPY.libraryDownload).toBe('Download Crate ZIP');

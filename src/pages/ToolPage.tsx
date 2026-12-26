@@ -153,7 +153,7 @@ export default function ToolPage() {
                 disabled={!preview.file || session.exporting || (crateDetail && !sessionReady)}
                 onClick={() => {
                   if (session.fromLibrary && !pro.pro) {
-                    pro.openUpgrade(PRO_COPY.libraryExport);
+                    pro.openUpgrade(PRO_COPY.libraryTrackDownload);
                     return;
                   }
                   session.onDownload();

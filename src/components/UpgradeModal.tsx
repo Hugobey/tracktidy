@@ -35,6 +35,7 @@ function CheckIcon() {
 export function UpgradeModal() {
   const pro = usePro();
   const titleId = useId();
+  const reasonId = useId();
   const [restoreEmail, setRestoreEmail] = useState(pro.email);
   const [note, setNote] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -76,9 +77,15 @@ export function UpgradeModal() {
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
+        aria-describedby={pro.upgradeNote ? reasonId : undefined}
         onMouseDown={(event) => event.stopPropagation()}
       >
         <p className="pro-kicker" id={titleId}>Track Tidy Pro</p>
+        {pro.upgradeNote ? (
+          <p className="pro-reason" id={reasonId}>
+            {pro.upgradeNote}
+          </p>
+        ) : null}
 
         <div className="pro-price" aria-label={`${PRO_COPY.price} ${PRO_COPY.priceTerm}`}>
           <span className="pro-price-amount">{PRO_COPY.price}</span>

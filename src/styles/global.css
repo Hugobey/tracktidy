@@ -2445,6 +2445,17 @@ input:focus {
   text-transform: uppercase;
 }
 
+.pro-upgrade:has(.pro-reason) .pro-kicker {
+  margin-bottom: 10px;
+}
+
+.pro-upgrade .pro-reason {
+  margin: 0 0 22px;
+  font-size: 16px;
+  line-height: 1.45;
+  color: rgba(244, 247, 251, 0.88);
+}
+
 .pro-price {
   display: flex;
   flex-direction: row;
@@ -2690,6 +2701,8 @@ input:focus {
   .pro-upgrade .pro-price-amount { color: #f4f7fb; }
 
   .pro-upgrade .pro-kicker { color: #9eb6ff; }
+
+  .pro-upgrade .pro-reason { color: rgba(244, 247, 251, 0.88); }
 
   .pro-upgrade .pro-price-term { color: rgba(244, 247, 251, 0.5); }
 
