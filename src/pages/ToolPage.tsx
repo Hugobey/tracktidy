@@ -14,6 +14,7 @@ import { SiteFooter } from '../components/SiteFooter.tsx';
 import { SiteHead } from '../components/SiteHead.tsx';
 import { Waveform } from '../components/Waveform.tsx';
 import { useConsent } from '../components/consent-context.ts';
+import { usePro } from '../components/pro-context.ts';
 import { trackEvent } from '../lib/analytics.ts';
 import { CRATE_MULTI_FLAG, PRO_COPY } from '../lib/pro.ts';
 import { filesFromDrop } from '../lib/library-files.ts';
@@ -27,6 +28,7 @@ const tool = routeMeta('/app');
 
 export default function ToolPage() {
   const session = useTrackSession();
+  const pro = usePro();
   const workspace = useWorkspace();
   const { status } = useConsent();
   const [dragOver, setDragOver] = useState(false);
@@ -146,7 +148,17 @@ export default function ToolPage() {
                   </Button>
                 </>
               )}
-              <Button variant="primary" disabled={!preview.file || session.exporting || (crateDetail && !sessionReady)} onClick={session.onDownload}>
+              <Button
+                variant="primary"
+                disabled={!preview.file || session.exporting || (crateDetail && !sessionReady)}
+                onClick={() => {
+                  if (session.fromLibrary && !pro.pro) {
+                    pro.openUpgrade(PRO_COPY.libraryExport);
+                    return;
+                  }
+                  session.onDownload();
+                }}
+              >
                 {session.exporting ? 'Preparing…' : 'Download'}
               </Button>
             </>

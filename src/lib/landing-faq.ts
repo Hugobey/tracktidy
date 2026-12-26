@@ -38,7 +38,7 @@ export const LANDING_FAQ = [
   },
   {
     q: 'Is TrackTidy free?',
-    a: 'The editor for one MP3 is free. In the crate, the first 5 tracks stay editable. Further tracks stay locked until Track Tidy Pro. Pro is $7.99 for a month. It opens the rest of the crate, bulk edits, and a ZIP of the cleaned files.',
+    a: 'The editor for one MP3 is free, and that file can be downloaded. In the crate, the first 50 tracks stay editable. Further tracks stay locked until Track Tidy Pro. Pro is $7.99 for a month. It opens the rest of the crate and bulk edits. Downloading a crate track, or a ZIP of the crate, stays on Pro.',
   },
   {
     q: 'Are my music files uploaded to a server?',

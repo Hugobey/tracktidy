@@ -41,7 +41,7 @@ export function trackAudio(row: { file?: File | null }): File | null {
 }
 
 /** Tracks a free crate can edit. Rows after this stay in the crate, blurred. */
-export const FREE_LIBRARY_LIMIT = 5;
+export const FREE_LIBRARY_LIMIT = 50;
 /** Blurred rows drawn under the lock, then clipped so the rest cannot be scrolled into view. */
 export const FREE_LOCK_PEEK = 3;
 /** How many queued files are read each time the list nears its end. Analysis keeps going through the whole crate. */

@@ -86,11 +86,11 @@ describe('pro copy', () => {
     expect(PRO_COPY.banner).toBe('Track Tidy Pro unlocked');
     expect(PRO_COPY.library).toBe('Library');
     expect(PRO_COPY.libraryTitle).toBe('Your crate.');
-    expect(PRO_COPY.libraryLimit).toBe('Free Preview keeps the first 5 tracks clear. Track Tidy Pro unlocks the rest of the crate.');
+    expect(PRO_COPY.libraryLimit).toBe('Free Preview keeps the first 50 tracks clear. Track Tidy Pro unlocks the rest of the crate.');
     expect(PRO_COPY.libraryExport).toBe(
       'Your crate is prepped and ready. Unlock Track Tidy Pro to export your cleaned playlist as a ZIP',
     );
-    expect(PRO_COPY.libraryBrowse).toBe('Or press to browse. One track or a playlist. Free Preview keeps the first 5 clear.');
+    expect(PRO_COPY.libraryBrowse).toBe('Or press to browse. One track or a playlist. Free Preview keeps the first 50 clear.');
     expect(PRO_COPY.crateNudge).toBe('Prepping a whole set? Drop your entire folder to auto-clean tags at once.');
     expect(PRO_COPY.libraryDownload).toBe('Download Crate ZIP');
     expect(PRO_COPY.libraryConfirm).toBe('Confirm?');
@@ -263,19 +263,19 @@ describe('crate editing', () => {
     expect(genreFamily('Hip-Hop')).toBe('hiphop');
     expect(genreFamily('Techno')).toBe('techno');
     expect(genreFamily('')).toBe('empty');
-    expect(FREE_LIBRARY_LIMIT).toBe(5);
-    expect(isLibraryRowLocked(4, false)).toBe(false);
-    expect(isLibraryRowLocked(5, false)).toBe(true);
-    expect(isLibraryRowLocked(5, true)).toBe(false);
-    expect(libraryLockedNote(1)).toBe('1 more track is waiting in this crate. Free Preview keeps the first 5 clear.');
-    expect(libraryLockedNote(12)).toBe('12 more tracks are waiting in this crate. Free Preview keeps the first 5 clear.');
+    expect(FREE_LIBRARY_LIMIT).toBe(50);
+    expect(isLibraryRowLocked(49, false)).toBe(false);
+    expect(isLibraryRowLocked(50, false)).toBe(true);
+    expect(isLibraryRowLocked(50, true)).toBe(false);
+    expect(libraryLockedNote(1)).toBe('1 more track is waiting in this crate. Free Preview keeps the first 50 clear.');
+    expect(libraryLockedNote(12)).toBe('12 more tracks are waiting in this crate. Free Preview keeps the first 50 clear.');
     expect(libraryPageTake(0, 150, true)).toBe(40);
     expect(libraryPageTake(40, 110, true)).toBe(40);
     expect(libraryPageTake(0, 10, true)).toBe(10);
     expect(libraryPageTake(80, 0, true)).toBe(0);
-    expect(libraryPageTake(0, 150, false)).toBe(8);
-    expect(libraryPageTake(8, 100, false)).toBe(0);
-    expect(libraryPageTake(5, 100, false)).toBe(3);
+    expect(libraryPageTake(0, 150, false)).toBe(40);
+    expect(libraryPageTake(53, 100, false)).toBe(0);
+    expect(libraryPageTake(50, 100, false)).toBe(3);
     expect(formatTrackEstimate(0, 5)).toBeNull();
     expect(formatTrackEstimate(8, 5)).toBe('under a minute left');
     expect(formatTrackEstimate(313, 5)).toBe('about 26 min left');

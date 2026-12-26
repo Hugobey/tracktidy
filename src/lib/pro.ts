@@ -49,7 +49,7 @@ export const PRO_COPY = {
   upgrade: 'Upgrade to Pro',
   active: 'Track Tidy Pro',
   freePreview: 'Free Preview',
-  freePreviewTip: 'Free Preview keeps the first 5 tracks clear.',
+  freePreviewTip: 'Free Preview keeps the first 50 tracks clear.',
   checkoutToast: 'Payment confirmed. Track Tidy Pro is unlocked.',
   billing: 'Manage billing',
   signOut: 'Sign out of this browser',
@@ -60,8 +60,8 @@ export const PRO_COPY = {
   libraryDemoNote: 'Demo tracks are already cleaned so you can scan the crate. Drop your own MP3s to add them.',
   libraryEmpty: 'No tracks in this crate yet.',
   libraryDrop: 'Drop a folder or MP3s',
-  libraryBrowse: 'Or press to browse. One track or a playlist. Free Preview keeps the first 5 clear.',
-  libraryLimit: 'Free Preview keeps the first 5 tracks clear. Track Tidy Pro unlocks the rest of the crate.',
+  libraryBrowse: 'Or press to browse. One track or a playlist. Free Preview keeps the first 50 clear.',
+  libraryLimit: 'Free Preview keeps the first 50 tracks clear. Track Tidy Pro unlocks the rest of the crate.',
   libraryExport: 'Your crate is prepped and ready. Unlock Track Tidy Pro to export your cleaned playlist as a ZIP',
   crateNudge: 'Prepping a whole set? Drop your entire folder to auto-clean tags at once.',
   crateNudgeAction: 'Open Crate Library',
@@ -118,7 +118,7 @@ export function copyHasDash(value: string): boolean {
 
 export function libraryLockedNote(count: number): string {
   const noun = count === 1 ? 'track is' : 'tracks are';
-  return `${count} more ${noun} waiting in this crate. Free Preview keeps the first 5 clear.`;
+  return `${count} more ${noun} waiting in this crate. Free Preview keeps the first 50 clear.`;
 }
 
 function browserStore(kind: 'local' | 'session'): Store | null {
