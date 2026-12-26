@@ -32,6 +32,8 @@ export function PostHogAnalytics() {
       if (!posthog.__loaded) {
         posthog.init(key, {
           api_host: host,
+          // The SDK default only creates a profile after identify, so anonymous visitors never appear as users.
+          person_profiles: 'always',
           capture_pageview: 'history_change',
           logs: {
             serviceName: 'tracktidy-web',
