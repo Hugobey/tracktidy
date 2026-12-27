@@ -37,7 +37,7 @@ The site sets `send_page_view` to false, keeps ad storage denied, and sends only
 
 ## PostHog
 
-PostHog loads only after Accept, and only when `VITE_POSTHOG_KEY` is a `phc_` key. Autocapture, session recording, surveys, heatmaps, and exception capture are off. Page views are the path only. Product events use the same allow-list as Google Analytics 4. The publisher device and loopback hosts are not sent. The screen is not recorded and nothing typed into the editor is collected.
+PostHog loads when `VITE_POSTHOG_KEY` is a `phc_` key, unless analytics were rejected. Session recording is on for that visit, including the waveform canvas. Text typed into a field stays masked. A filename visible on the page can appear in the recording. Surveys and heatmaps stay off. Page views are the path only. Product events use the same allow-list as Google Analytics 4. The publisher device and loopback hosts are not sent.
 
 ## Email
 

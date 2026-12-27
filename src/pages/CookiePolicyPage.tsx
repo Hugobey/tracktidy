@@ -80,10 +80,11 @@ export default function CookiePolicyPage() {
       </p>
       <h2>PostHog</h2>
       <p>
-        Loaded only after you press Accept, and only when a PostHog project key is configured for the build.
+        Loaded on a normal visit unless analytics were rejected, and only when a PostHog project key is configured for
+        the build.
         Provider: PostHog. The default host is eu.i.posthog.com. Purpose: the same page views and product actions as
-        Google Analytics 4. The screen is not recorded. Typed text, filenames, and tag values are not collected. No
-        name or email is sent.
+        Google Analytics 4, plus a recording of the screen. Text typed into a field stays masked. A filename or label
+        that is already visible on the page can appear in the recording. No name or email is sent.
       </p>
       <ul>
         <li>

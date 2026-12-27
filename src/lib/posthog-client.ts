@@ -8,6 +8,7 @@ type CaptureClient = {
   reset: () => void;
   opt_out_capturing: () => void;
   opt_in_capturing: () => void;
+  stopSessionRecording?: () => void;
   logger: {
     info: (message: string, attributes?: LogAttributes) => void;
   };
@@ -81,6 +82,7 @@ export function stopPostHog(): void {
   queue.length = 0;
   pendingIdentity = null;
   client?.opt_out_capturing();
+  client?.stopSessionRecording?.();
   clearPostHogStorage();
 }
 

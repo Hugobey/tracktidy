@@ -35,6 +35,15 @@ export function PostHogAnalytics() {
           // The SDK default only creates a profile after identify, so anonymous visitors never appear as users.
           person_profiles: 'always',
           capture_pageview: 'history_change',
+          // Replay is allowed by the project. Start it here so a visit uploads without waiting for a click.
+          disable_session_recording: false,
+          session_recording: {
+            sampleRate: 1,
+            maskAllInputs: true,
+            captureCanvas: {
+              recordCanvas: true,
+            },
+          },
           logs: {
             serviceName: 'tracktidy-web',
             environment: import.meta.env.MODE,
@@ -54,8 +63,10 @@ export function PostHogAnalytics() {
             return { ...event, properties };
           },
         });
+        posthog.startSessionRecording(true);
       } else {
         posthog.opt_in_capturing();
+        posthog.startSessionRecording(true);
       }
       bindPostHogClient(posthog);
       posthogLogger.info('posthog_log_capture_ready', { surface: 'web' });

@@ -135,10 +135,11 @@ export default function PrivacyPage() {
         advertising cookies from the optional Analytics 4 script.
       </p>
       <p>
-        If you accept, and a PostHog project key is configured for the build, the same page views and product actions
-        are also sent to PostHog. The default host is eu.i.posthog.com. PostHog may store a cookie and local storage
-        entries whose names start with <code>ph_</code>. The screen is not recorded. Typed text, filenames, and tag
-        values are not collected. No name or email is attached. The legal basis is the same consent.
+        On a normal visit, when a PostHog project key is configured for the build, the same page views and product
+        actions are also sent to PostHog. The default host is eu.i.posthog.com. PostHog may store a cookie and local storage
+        entries whose names start with <code>ph_</code>. PostHog records the screen. Text typed into a field stays
+        masked. A filename or label that is already visible on the page can appear in the recording. No name or email
+        is attached. The legal basis is the same consent.
         If you reject, PostHog is not loaded. If it was already loaded, further events stop.
       </p>
       <p>
