@@ -12,6 +12,7 @@ import { handleCatalog } from './api/catalog.js';
 import { handleDiscogsFile, handleDiscogsGenre } from './api/discogs-genre.js';
 import { handleAudioGenre } from './server/audio-genre.js';
 import { createLocalCheckout } from './api/dev-checkout.js';
+import { productionPostHogReady } from './src/lib/posthog-build.ts';
 import { prerenderDist } from './scripts/prerender-routes.ts';
 
 function guideSource() {
@@ -267,9 +268,18 @@ export default defineConfig(({ mode }) => {
   const paymentLink = env.NEXT_PUBLIC_STRIPE_PAYMENT_LINK || process.env.NEXT_PUBLIC_STRIPE_PAYMENT_LINK || '';
   const stripeSecret = env.STRIPE_SECRET_KEY || process.env.STRIPE_SECRET_KEY || '';
   const discogsToken = env.DISCOGS_TOKEN || process.env.DISCOGS_TOKEN || '';
+  const posthogKey = env.VITE_POSTHOG_KEY || '';
+  const posthogHost = env.VITE_POSTHOG_HOST || '';
+  if (mode === 'production' && !productionPostHogReady(posthogKey, posthogHost)) {
+    throw new Error(
+      'Production build refused: VITE_POSTHOG_KEY or VITE_POSTHOG_HOST is missing. Build from the TrackTidy folder so .env loads. A Cloudflare Worker secret is not read by the browser.',
+    );
+  }
   return {
     define: {
       'process.env.NEXT_PUBLIC_STRIPE_PAYMENT_LINK': JSON.stringify(paymentLink),
+      'import.meta.env.VITE_POSTHOG_KEY': JSON.stringify(posthogKey),
+      'import.meta.env.VITE_POSTHOG_HOST': JSON.stringify(posthogHost),
     },
     plugins: [guideSource(), guideMdx(), react(), prerenderRoutes(), stripeDevApi(stripeSecret, paymentLink, discogsToken)],
     server: {

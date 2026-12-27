@@ -1,0 +1,12 @@
+/** A production build must inline a real project key. A Worker secret never reaches the browser. */
+export function productionPostHogReady(key: string | undefined, host: string | undefined): boolean {
+  const token = typeof key === 'string' ? key.trim() : '';
+  const ingest = typeof host === 'string' ? host.trim() : '';
+  const keyOk =
+    token.startsWith('phc_') &&
+    token !== 'phc_your_project_token' &&
+    token.length >= 40 &&
+    /^[A-Za-z0-9_]+$/.test(token);
+  const hostOk = ingest.startsWith('https://') && !ingest.includes('your-posthog-host') && !/\s/.test(ingest);
+  return keyOk && hostOk;
+}
