@@ -19,6 +19,7 @@ describe('production PostHog build', () => {
       key: KEY,
       host: HOST,
     });
+    expect(posthogBuildPair({}, {}, { VITE_POSTHOG_HOST: HOST })).toEqual({ key: '', host: HOST });
   });
 
   it('rejects a missing key, the placeholder, and a missing host', () => {

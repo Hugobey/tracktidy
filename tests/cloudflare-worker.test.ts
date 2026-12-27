@@ -31,6 +31,29 @@ describe('Cloudflare API worker', () => {
     expect(response.status).toBe(405);
   });
 
+  it('returns the PostHog settings stored on the worker', async () => {
+    const previousKey = process.env.VITE_POSTHOG_KEY;
+    const previousHost = process.env.VITE_POSTHOG_HOST;
+    const key = `phc_${'a'.repeat(44)}`;
+    try {
+      const response = await handleApi(new Request('https://tracktidy.test/api/posthog-config'), {
+        VITE_POSTHOG_KEY: key,
+        VITE_POSTHOG_HOST: 'https://eu.i.posthog.com',
+      });
+      expect(response.status).toBe(200);
+      expect(await response.json()).toEqual({ key, host: 'https://eu.i.posthog.com' });
+      const missing = await handleApi(new Request('https://tracktidy.test/api/posthog-config'), {
+        VITE_POSTHOG_KEY: 'phc_short',
+      });
+      expect(await missing.json()).toEqual({ key: null, host: null });
+    } finally {
+      if (previousKey === undefined) delete process.env.VITE_POSTHOG_KEY;
+      else process.env.VITE_POSTHOG_KEY = previousKey;
+      if (previousHost === undefined) delete process.env.VITE_POSTHOG_HOST;
+      else process.env.VITE_POSTHOG_HOST = previousHost;
+    }
+  });
+
   it('does not publish the local checkout route', async () => {
     const response = await handleApi(new Request('https://tracktidy.test/api/dev-checkout', { method: 'POST' }), {});
     expect(response.status).toBe(404);

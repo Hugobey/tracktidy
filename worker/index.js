@@ -3,6 +3,7 @@ import checkPro from '../api/check-pro.js';
 import confirmCheckout from '../api/confirm-checkout.js';
 import discogsCover from '../api/discogs-cover.js';
 import discogsGenre from '../api/discogs-genre.js';
+import posthogConfig from '../api/posthog-config.js';
 
 const routes = new Map([
   ['/api/catalog', catalog],
@@ -10,12 +11,15 @@ const routes = new Map([
   ['/api/confirm-checkout', confirmCheckout],
   ['/api/discogs-cover', discogsCover],
   ['/api/discogs-genre', discogsGenre],
+  ['/api/posthog-config', posthogConfig],
 ]);
 
 function applySecrets(env) {
   if (!env || typeof process === 'undefined' || !process.env) return;
   if (typeof env.DISCOGS_TOKEN === 'string') process.env.DISCOGS_TOKEN = env.DISCOGS_TOKEN;
   if (typeof env.STRIPE_SECRET_KEY === 'string') process.env.STRIPE_SECRET_KEY = env.STRIPE_SECRET_KEY;
+  if (typeof env.VITE_POSTHOG_KEY === 'string') process.env.VITE_POSTHOG_KEY = env.VITE_POSTHOG_KEY;
+  if (typeof env.VITE_POSTHOG_HOST === 'string') process.env.VITE_POSTHOG_HOST = env.VITE_POSTHOG_HOST;
 }
 
 /** Run one Vercel-style API handler from a Cloudflare request. Page files never come through here. */

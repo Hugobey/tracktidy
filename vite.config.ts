@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import mdx from '@mdx-js/rollup';
 import react from '@vitejs/plugin-react';
 import remarkFrontmatter from 'remark-frontmatter';
@@ -14,6 +15,23 @@ import { handleAudioGenre } from './server/audio-genre.js';
 import { createLocalCheckout } from './api/dev-checkout.js';
 import { posthogBuildPair, productionPostHogReady } from './src/lib/posthog-build.ts';
 import { prerenderDist } from './scripts/prerender-routes.ts';
+
+function wranglerPostHog(): { VITE_POSTHOG_KEY?: string; VITE_POSTHOG_HOST?: string } {
+  try {
+    const parsed = JSON.parse(readFileSync(new URL('./wrangler.jsonc', import.meta.url), 'utf8')) as {
+      vars?: Record<string, unknown>;
+    };
+    const vars = parsed.vars ?? {};
+    const key = vars.VITE_POSTHOG_KEY;
+    const host = vars.VITE_POSTHOG_HOST;
+    return {
+      VITE_POSTHOG_KEY: typeof key === 'string' ? key : undefined,
+      VITE_POSTHOG_HOST: typeof host === 'string' ? host : undefined,
+    };
+  } catch {
+    return {};
+  }
+}
 
 function guideSource() {
   return {
@@ -268,10 +286,13 @@ export default defineConfig(({ mode }) => {
   const paymentLink = env.NEXT_PUBLIC_STRIPE_PAYMENT_LINK || process.env.NEXT_PUBLIC_STRIPE_PAYMENT_LINK || '';
   const stripeSecret = env.STRIPE_SECRET_KEY || process.env.STRIPE_SECRET_KEY || '';
   const discogsToken = env.DISCOGS_TOKEN || process.env.DISCOGS_TOKEN || '';
-  const { key: posthogKey, host: posthogHost } = posthogBuildPair(env, process.env);
-  if (mode === 'production' && !productionPostHogReady(posthogKey, posthogHost)) {
+  const built = posthogBuildPair(env, process.env, wranglerPostHog());
+  const posthogHost = built.host || 'https://eu.i.posthog.com';
+  const posthogKey = built.key;
+  // A Worker secret is not visible while Vite runs. An empty key is filled from /api/posthog-config.
+  if (mode === 'production' && posthogKey && !productionPostHogReady(posthogKey, posthogHost)) {
     throw new Error(
-      'Production build refused: VITE_POSTHOG_KEY or VITE_POSTHOG_HOST is missing. On Cloudflare, add both under Settings, Build, Build variables and secrets. A Worker runtime secret is not read by the browser.',
+      'Production build refused: VITE_POSTHOG_KEY or VITE_POSTHOG_HOST is not a real PostHog project setting.',
     );
   }
   return {

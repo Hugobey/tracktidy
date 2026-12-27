@@ -8,10 +8,14 @@ type PostHogBuildEnv = {
  * Cloudflare Workers Builds injects Settings, Build, Build variables into process.env.
  * A Worker runtime secret is not in that environment.
  */
-export function posthogBuildPair(fileEnv: PostHogBuildEnv, processEnv: PostHogBuildEnv): { key: string; host: string } {
+export function posthogBuildPair(
+  fileEnv: PostHogBuildEnv,
+  processEnv: PostHogBuildEnv,
+  wranglerEnv: PostHogBuildEnv = {},
+): { key: string; host: string } {
   return {
-    key: fileEnv.VITE_POSTHOG_KEY || processEnv.VITE_POSTHOG_KEY || '',
-    host: fileEnv.VITE_POSTHOG_HOST || processEnv.VITE_POSTHOG_HOST || '',
+    key: fileEnv.VITE_POSTHOG_KEY || processEnv.VITE_POSTHOG_KEY || wranglerEnv.VITE_POSTHOG_KEY || '',
+    host: fileEnv.VITE_POSTHOG_HOST || processEnv.VITE_POSTHOG_HOST || wranglerEnv.VITE_POSTHOG_HOST || '',
   };
 }
 
