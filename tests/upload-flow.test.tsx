@@ -23,13 +23,22 @@ function render(path: string, page: 'home' | 'editor'): string {
 describe('landing page', () => {
   it('explains the library workflow and sends the main action into the editor', () => {
     const html = render('/', 'home');
-    expect(html).toContain('Your library, ready for the booth.');
+    expect(html).toContain('Clean your library in seconds');
     expect(html).toContain('Less time in the folder.');
+    expect(html).toContain('Drop a track on the panel to start.');
+    expect(html).toContain('Drop MP3s here');
+    expect(html).toContain('Choose tracks');
     expect(html).toContain('Upload a track');
     expect(html).not.toContain('Explore TrackTidy');
     expect(html).not.toContain('Discover how it works');
     expect(html).toContain('href="/#upload"');
     expect(html).not.toContain('href="/app"');
+    expect(html).toContain('id="upload"');
+    expect(html).toContain('type="file"');
+    expect(html).toContain('multiple');
+    expect(html.match(/type="file"/g)).toHaveLength(1);
+    expect(html).not.toContain('role="dialog"');
+    expect(html).not.toContain('aria-modal="true"');
     expect(html).toContain('href="#method"');
     expect(html).not.toContain('id="offer"');
     expect(html).not.toContain('Get Lifetime Access');
@@ -58,29 +67,23 @@ describe('landing page', () => {
     expect(html).toContain('aria-expanded="false"');
     expect(html).not.toContain('Artist A');
     expect(html).not.toContain('Illustrative demonstration');
-    expect(html).not.toContain('Drop MP3s here');
     expect(html).not.toContain('Upload a playlist');
     expect(html).not.toContain('Upload tracks');
-    expect(html).not.toContain('type="file"');
     expect(html).not.toContain('Finally clean.');
-    expect(html).not.toContain('id="upload"');
     expect(html).not.toContain('#6366f1');
     expect(html.indexOf('<h1')).toBe(html.lastIndexOf('<h1'));
   });
 
-  it('opens the drop zone in a modal instead of a separate upload page', () => {
+  it('keeps the hero drop target when a link opens #upload', () => {
     const html = render('/#upload', 'home');
-    expect(html).toContain('Your library, ready for the booth.');
-    expect(html).toContain('role="dialog"');
-    expect(html).toContain('aria-modal="true"');
+    expect(html).toContain('Clean your library in seconds');
     expect(html).toContain('Drop MP3s here');
-    expect(html).toContain('Upload tracks');
-    expect(html).toContain('Several tracks open the crate.');
-    expect(html).not.toContain('Upload a playlist');
+    expect(html).toContain('id="upload"');
     expect(html).toContain('type="file"');
     expect(html).toContain('multiple');
     expect(html.match(/type="file"/g)).toHaveLength(1);
-    expect(html).toContain('Close');
+    expect(html).not.toContain('role="dialog"');
+    expect(html).not.toContain('aria-modal="true"');
     expect(html).not.toContain('Upload an MP3 to edit it.');
     expect(html).not.toContain('No track in this tab');
   });

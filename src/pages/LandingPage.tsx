@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useState } from 'react';
-import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { useEffect, useRef, useState, type MouseEvent } from 'react';
+import { Link, useLocation } from 'react-router-dom';
 import { Button } from '../components/Button.tsx';
-import { UploadModal } from '../components/UploadModal.tsx';
+import { ErrorBanner } from '../components/ErrorBanner.tsx';
 import { LandingFaq } from '../components/LandingFaq.tsx';
 import { AudioCanvas, LandingTrace } from '../components/LandingTrace.tsx';
 import { Logo } from '../components/Logo.tsx';
@@ -11,6 +11,7 @@ import { SiteHead } from '../components/SiteHead.tsx';
 import { SiteNav } from '../components/SiteNav.tsx';
 import { useReducedMotion } from '../hooks/useReducedMotion.ts';
 import { trackEvent, type AnalyticsEvent } from '../lib/analytics.ts';
+import { filesFromDrop } from '../lib/library-files.ts';
 import { homeJsonLd, routeMeta } from '../lib/site.ts';
 import { useTrackSession } from '../session/session-context.ts';
 import '../styles/landing.css';
@@ -73,17 +74,23 @@ const EXAMPLES = [
 
 const FEATURED = EXAMPLES[0];
 
+const AUDIO_ACCEPT = '.mp3,.wav,.aif,.aiff,.flac,.m4a,.mp4,.aac,.ogg,.opus,audio/*';
+
 export default function LandingPage() {
   const session = useTrackSession();
-  const navigate = useNavigate();
   const { hash } = useLocation();
   const reduced = useReducedMotion();
   const [scrolled, setScrolled] = useState(false);
   const [clean, setClean] = useState(false);
-  const uploadOpen = hash === '#upload' && session.phase !== 'processing';
-  const closeUpload = useCallback(() => {
-    navigate({ pathname: '/', hash: '' }, { replace: true });
-  }, [navigate]);
+  const [hot, setHot] = useState(false);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const acceptRef = useRef(session.acceptFiles);
+  const dragDepth = useRef(0);
+  const dropped = useRef(false);
+
+  useEffect(() => {
+    acceptRef.current = session.acceptFiles;
+  });
 
   useEffect(() => {
     const onScroll = () => setScrolled(window.scrollY > 12);
@@ -97,6 +104,73 @@ export default function LandingPage() {
     const timer = window.setTimeout(() => setClean(true), 900);
     return () => window.clearTimeout(timer);
   }, [reduced]);
+
+  useEffect(() => {
+    if (hash !== '#upload') return;
+    document.getElementById('hero-choose')?.focus();
+  }, [hash]);
+
+  useEffect(() => {
+    const hasFiles = (event: DragEvent) => event.dataTransfer?.types.includes('Files') ?? false;
+    const onDragEnter = (event: DragEvent) => {
+      if (!hasFiles(event)) return;
+      event.preventDefault();
+      dragDepth.current += 1;
+      setHot(true);
+    };
+    const onDragOver = (event: DragEvent) => {
+      if (!hasFiles(event)) return;
+      event.preventDefault();
+    };
+    const onDragLeave = () => {
+      dragDepth.current = Math.max(0, dragDepth.current - 1);
+      if (dragDepth.current === 0) setHot(false);
+    };
+    const onDrop = (event: DragEvent) => {
+      const transfer = event.dataTransfer;
+      if (!transfer || !hasFiles(event)) return;
+      event.preventDefault();
+      dragDepth.current = 0;
+      dropped.current = true;
+      window.setTimeout(() => {
+        dropped.current = false;
+      }, 400);
+      setHot(false);
+      const fallback = [...transfer.files];
+      void filesFromDrop(transfer)
+        .then((files) => {
+          const chosen = files.length > 0 ? files : fallback;
+          if (chosen.length > 0) acceptRef.current(chosen);
+        })
+        .catch(() => {
+          if (fallback.length > 0) acceptRef.current(fallback);
+        });
+    };
+    window.addEventListener('dragenter', onDragEnter);
+    window.addEventListener('dragover', onDragOver);
+    window.addEventListener('dragleave', onDragLeave);
+    window.addEventListener('drop', onDrop);
+    return () => {
+      window.removeEventListener('dragenter', onDragEnter);
+      window.removeEventListener('dragover', onDragOver);
+      window.removeEventListener('dragleave', onDragLeave);
+      window.removeEventListener('drop', onDrop);
+    };
+  }, []);
+
+  function openPicker() {
+    inputRef.current?.click();
+  }
+
+  function onStageClick(event: MouseEvent<HTMLElement>) {
+    if (dropped.current) {
+      dropped.current = false;
+      return;
+    }
+    const target = event.target;
+    if (target instanceof Element && target.closest('button, a, input, label')) return;
+    openPicker();
+  }
 
   useEffect(() => {
     if (typeof IntersectionObserver === 'undefined') return;
@@ -152,7 +226,14 @@ export default function LandingPage() {
           </Link>
           <SiteNav home />
           <ProAccount />
-          <Button to="/#upload" className="nav-cta" variant="secondary" onClick={() => trackEvent('product_entry_clicked')}>
+          <Button
+            className="nav-cta"
+            variant="secondary"
+            onClick={() => {
+              trackEvent('product_entry_clicked');
+              openPicker();
+            }}
+          >
             Upload a track
           </Button>
         </div>
@@ -164,13 +245,13 @@ export default function LandingPage() {
             <p className="kicker">For DJs, in the browser</p>
             <h1>Clean your library in seconds</h1>
             <p className="lede">
-              Read the tags, measure the tempo, estimate the key, and standardise the filename. Less time in the folder. More time on the set.
+              Read the tags, measure the tempo, estimate the key, and standardise the filename. Less time in the folder. More time on the set. Drop a track on the panel to start.
             </p>
-            <div className="hero-actions">
-              <Button to="/#upload" onClick={() => trackEvent('hero_primary_cta_clicked')}>
-                Upload a track
-              </Button>
-            </div>
+            {session.importError ? (
+              <ErrorBanner title="Could not import" testId="drop-error">
+                {session.importError}
+              </ErrorBanner>
+            ) : null}
             {session.phase === 'edit' && session.track ? (
               <p className="resume-strip">
                 {session.track.name} is still open in this tab.{' '}
@@ -180,18 +261,54 @@ export default function LandingPage() {
               </p>
             ) : null}
           </div>
-          {FEATURED ? (
-            <LandingTrace
-              reduced={reduced}
-              source={FEATURED.source}
-              artist={FEATURED.artist}
-              title={FEATURED.title}
-              bpm={FEATURED.bpm}
-              musicalKey={FEATURED.key}
-              genre={FEATURED.genre}
-              file={FEATURED.file}
+          <div
+            id="upload"
+            className={hot ? 'hero-target is-hot' : 'hero-target'}
+            role="region"
+            aria-labelledby="hero-drop-title"
+            onClick={onStageClick}
+          >
+            <div className="hero-invite">
+              <p id="hero-drop-title">{hot ? 'Release to read them' : 'Drop MP3s here'}</p>
+              <button
+                id="hero-choose"
+                className="btn btn-primary"
+                type="button"
+                onClick={() => {
+                  trackEvent('hero_primary_cta_clicked');
+                  openPicker();
+                }}
+              >
+                Choose tracks
+              </button>
+            </div>
+            {FEATURED ? (
+              <LandingTrace
+                reduced={reduced}
+                source={FEATURED.source}
+                artist={FEATURED.artist}
+                title={FEATURED.title}
+                bpm={FEATURED.bpm}
+                musicalKey={FEATURED.key}
+                genre={FEATURED.genre}
+                file={FEATURED.file}
+              />
+            ) : null}
+            <input
+              ref={inputRef}
+              className="file-input"
+              type="file"
+              aria-label="Choose tracks"
+              tabIndex={-1}
+              accept={AUDIO_ACCEPT}
+              multiple
+              onChange={(event) => {
+                const chosen = event.target.files;
+                if (chosen && chosen.length > 0) session.acceptFiles(chosen);
+                event.target.value = '';
+              }}
             />
-          ) : null}
+          </div>
         </section>
 
         <section className="section reveal" id="problem">
@@ -382,7 +499,12 @@ export default function LandingPage() {
               <h2>Give your music the structure it deserves.</h2>
               <p>Take control of your DJ music collection with TrackTidy.</p>
             </div>
-            <Button to="/#upload" onClick={() => trackEvent('final_cta_clicked')}>
+            <Button
+              onClick={() => {
+                trackEvent('final_cta_clicked');
+                openPicker();
+              }}
+            >
               Upload a track
             </Button>
           </div>
@@ -390,7 +512,11 @@ export default function LandingPage() {
       </main>
 
       <SiteFooter />
-      {uploadOpen ? <UploadModal onClose={closeUpload} /> : null}
+      {hot ? (
+        <div className="drop-veil" aria-hidden="true">
+          <p>Release to read them</p>
+        </div>
+      ) : null}
     </div>
   );
 }
