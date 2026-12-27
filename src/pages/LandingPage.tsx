@@ -255,6 +255,9 @@ export default function LandingPage() {
             hot={hot}
             dropped={dropped}
             inputRef={inputRef}
+            regionId="upload"
+            titleId="hero-drop-title"
+            chooseId="hero-choose"
             onChoose={() => {
               trackEvent('hero_primary_cta_clicked');
               openPicker();
@@ -448,18 +451,19 @@ export default function LandingPage() {
 
         <section className="section close-band" aria-label="Get started">
           <div className="wrap close-inner">
-            <div>
+            <div className="close-copy">
               <h2>Give your music the structure it deserves.</h2>
               <p>Take control of your DJ music collection with TrackTidy.</p>
             </div>
-            <Button
-              onClick={() => {
+            <HeroUpload
+              hot={hot}
+              dropped={dropped}
+              titleId="close-drop-title"
+              onChoose={() => {
                 trackEvent('final_cta_clicked');
                 openPicker();
               }}
-            >
-              Upload a track
-            </Button>
+            />
           </div>
         </section>
       </main>

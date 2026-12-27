@@ -91,6 +91,25 @@
     radial-gradient(280px 120px at 50% 0%, rgba(57, 120, 246, 0.18), transparent 72%),
     var(--sunken);
   cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition:
+    transform 220ms cubic-bezier(0.2, 0, 0, 1),
+    box-shadow 220ms cubic-bezier(0.2, 0, 0, 1),
+    border-color 220ms cubic-bezier(0.2, 0, 0, 1);
+}
+
+.landing .drop-card:focus-within:not(.is-hot) {
+  border-color: rgba(57, 120, 246, 0.9);
+  box-shadow:
+    0 18px 44px rgba(0, 0, 0, 0.32),
+    0 0 0 6px rgba(57, 120, 246, 0.14);
+}
+
+.landing .drop-card.is-hot,
+.landing .drop-card.is-hot .drop-glyph,
+.landing .drop-card.is-hot .drop-glyph svg {
+  transform: none;
+  transition: none;
 }
 
 .landing .drop-card.is-hot {
@@ -105,8 +124,44 @@
   height: 72px;
   margin-bottom: 16px;
   border-radius: 50%;
-  background: rgba(57, 120, 246, 0.14);
+  background-color: rgba(57, 120, 246, 0.14);
   color: #8eb0ff;
+  transition:
+    transform 220ms cubic-bezier(0.2, 0, 0, 1),
+    background-color 220ms cubic-bezier(0.2, 0, 0, 1),
+    color 220ms cubic-bezier(0.2, 0, 0, 1);
+}
+
+.landing .drop-glyph svg {
+  transition: transform 220ms cubic-bezier(0.2, 0, 0, 1);
+}
+
+@media (hover: hover) {
+  .landing .drop-card:hover:not(.is-hot),
+  .landing .drop-card:focus-within:not(.is-hot) {
+    border-color: rgba(57, 120, 246, 0.9);
+    box-shadow:
+      0 18px 44px rgba(0, 0, 0, 0.32),
+      0 0 0 6px rgba(57, 120, 246, 0.14);
+    transform: translateY(-4px);
+  }
+
+  .landing .drop-card:hover:not(.is-hot) .drop-glyph,
+  .landing .drop-card:focus-within:not(.is-hot) .drop-glyph {
+    background-color: rgba(57, 120, 246, 0.28);
+    color: #d7e4ff;
+    transform: translateY(-8px) scale(1.06);
+  }
+
+  .landing .drop-card:hover:not(.is-hot) .drop-glyph svg,
+  .landing .drop-card:focus-within:not(.is-hot) .drop-glyph svg {
+    transform: translateY(-3px);
+  }
+
+  .landing .drop-card:active:not(.is-hot) {
+    transform: translateY(0) scale(0.985);
+    transition-duration: 150ms;
+  }
 }
 
 .landing .drop-title {
@@ -797,15 +852,31 @@
 
 .close-inner {
   display: flex;
-  align-items: end;
-  justify-content: space-between;
-  gap: 24px;
-  padding: 36px 0 8px;
+  flex-direction: column;
+  align-items: center;
+  gap: 28px;
+  padding: 48px 0 8px;
   border-top: 1px solid var(--line);
+  text-align: center;
+}
+
+.close-copy {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: min(100%, 40rem);
+}
+
+.close-copy p {
+  max-width: 46ch;
 }
 
 .close-inner h2 {
   margin-bottom: 8px;
+}
+
+.close-inner .drop-card {
+  margin-top: 0;
 }
 
 .landing .footer {
@@ -962,8 +1033,7 @@
   }
 
   .close-inner {
-    align-items: flex-start;
-    flex-direction: column;
+    align-items: center;
   }
 
   .fit-stage {
@@ -977,13 +1047,26 @@
   .reveal .mess li,
   .landing .btn,
   .faq-panel,
-  .faq-mark::after {
+  .faq-mark::after,
+  .landing .drop-card,
+  .landing .drop-glyph,
+  .landing .drop-glyph svg {
     animation: none;
     transition: none;
   }
 
   .reveal .mess li {
     opacity: 1;
+    transform: none;
+  }
+
+  .landing .drop-card:hover:not(.is-hot),
+  .landing .drop-card:focus-within:not(.is-hot),
+  .landing .drop-card:active:not(.is-hot),
+  .landing .drop-card:hover:not(.is-hot) .drop-glyph,
+  .landing .drop-card:focus-within:not(.is-hot) .drop-glyph,
+  .landing .drop-card:hover:not(.is-hot) .drop-glyph svg,
+  .landing .drop-card:focus-within:not(.is-hot) .drop-glyph svg {
     transform: none;
   }
 }

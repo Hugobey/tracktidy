@@ -32,8 +32,12 @@ describe('landing page', () => {
     expect(html).toContain('TRAKTOR');
     expect(html).toContain('VirtualDJ');
     expect(html).toContain('Drop MP3s here');
+    expect(html.match(/Drop MP3s here/g)).toHaveLength(2);
+    expect(html.match(/class="drop-card"/g)).toHaveLength(2);
     expect(html).toContain('Choose tracks');
     expect(html).toContain('Upload a track');
+    expect(html.match(/Upload a track/g)).toHaveLength(1);
+    expect(html.match(/id="hero-choose"/g)).toHaveLength(1);
     expect(html).not.toContain('Explore TrackTidy');
     expect(html).not.toContain('Discover how it works');
     expect(html).toContain('href="/#upload"');
