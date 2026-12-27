@@ -1,9 +1,11 @@
-import { useEffect, useRef, useState, type MouseEvent } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { Button } from '../components/Button.tsx';
+import { CompatibleWith } from '../components/CompatibleWith.tsx';
 import { ErrorBanner } from '../components/ErrorBanner.tsx';
+import { HeroUpload } from '../components/HeroUpload.tsx';
 import { LandingFaq } from '../components/LandingFaq.tsx';
-import { AudioCanvas, LandingTrace } from '../components/LandingTrace.tsx';
+import { AudioCanvas } from '../components/LandingTrace.tsx';
 import { Logo } from '../components/Logo.tsx';
 import { ProAccount } from '../components/ProAccount.tsx';
 import { SiteFooter } from '../components/SiteFooter.tsx';
@@ -73,8 +75,6 @@ const EXAMPLES = [
 ];
 
 const FEATURED = EXAMPLES[0];
-
-const AUDIO_ACCEPT = '.mp3,.wav,.aif,.aiff,.flac,.m4a,.mp4,.aac,.ogg,.opus,audio/*';
 
 export default function LandingPage() {
   const session = useTrackSession();
@@ -162,16 +162,6 @@ export default function LandingPage() {
     inputRef.current?.click();
   }
 
-  function onStageClick(event: MouseEvent<HTMLElement>) {
-    if (dropped.current) {
-      dropped.current = false;
-      return;
-    }
-    const target = event.target;
-    if (target instanceof Element && target.closest('button, a, input, label')) return;
-    openPicker();
-  }
-
   useEffect(() => {
     if (typeof IntersectionObserver === 'undefined') return;
     const seen = new Set<string>();
@@ -245,7 +235,7 @@ export default function LandingPage() {
             <p className="kicker">For DJs, in the browser</p>
             <h1>Clean your library in seconds</h1>
             <p className="lede">
-              Read the tags, measure the tempo, estimate the key, and standardise the filename. Less time in the folder. More time on the set. Drop a track on the panel to start.
+              Read the tags, measure the tempo, estimate the key, and standardise the filename. Less time in the folder. More time on the set. Drop a track here to start.
             </p>
             {session.importError ? (
               <ErrorBanner title="Could not import" testId="drop-error">
@@ -261,54 +251,17 @@ export default function LandingPage() {
               </p>
             ) : null}
           </div>
-          <div
-            id="upload"
-            className={hot ? 'hero-target is-hot' : 'hero-target'}
-            role="region"
-            aria-labelledby="hero-drop-title"
-            onClick={onStageClick}
-          >
-            <div className="hero-invite">
-              <p id="hero-drop-title">{hot ? 'Release to read them' : 'Drop MP3s here'}</p>
-              <button
-                id="hero-choose"
-                className="btn btn-primary"
-                type="button"
-                onClick={() => {
-                  trackEvent('hero_primary_cta_clicked');
-                  openPicker();
-                }}
-              >
-                Choose tracks
-              </button>
-            </div>
-            {FEATURED ? (
-              <LandingTrace
-                reduced={reduced}
-                source={FEATURED.source}
-                artist={FEATURED.artist}
-                title={FEATURED.title}
-                bpm={FEATURED.bpm}
-                musicalKey={FEATURED.key}
-                genre={FEATURED.genre}
-                file={FEATURED.file}
-              />
-            ) : null}
-            <input
-              ref={inputRef}
-              className="file-input"
-              type="file"
-              aria-label="Choose tracks"
-              tabIndex={-1}
-              accept={AUDIO_ACCEPT}
-              multiple
-              onChange={(event) => {
-                const chosen = event.target.files;
-                if (chosen && chosen.length > 0) session.acceptFiles(chosen);
-                event.target.value = '';
-              }}
-            />
-          </div>
+          <HeroUpload
+            hot={hot}
+            dropped={dropped}
+            inputRef={inputRef}
+            onChoose={() => {
+              trackEvent('hero_primary_cta_clicked');
+              openPicker();
+            }}
+            onFiles={(chosen) => session.acceptFiles(chosen)}
+          />
+          <CompatibleWith />
         </section>
 
         <section className="section reveal" id="problem">
@@ -512,11 +465,6 @@ export default function LandingPage() {
       </main>
 
       <SiteFooter />
-      {hot ? (
-        <div className="drop-veil" aria-hidden="true">
-          <p>Release to read them</p>
-        </div>
-      ) : null}
     </div>
   );
 }

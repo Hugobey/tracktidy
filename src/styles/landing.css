@@ -58,99 +58,160 @@
 }
 
 .landing .hero {
-  display: grid;
-  grid-template-columns: minmax(260px, 400px) minmax(0, 1fr);
+  display: flex;
+  flex-direction: column;
   align-items: center;
-  gap: 28px;
-  width: min(1120px, calc(100% - 48px));
-  padding: 118px 0 48px;
-  text-align: left;
+  gap: 0;
+  width: min(760px, calc(100% - 48px));
+  padding: 128px 0 64px;
+  text-align: center;
 }
 
 .landing .hero-copy {
   display: flex;
   flex-direction: column;
-  justify-content: center;
+  align-items: center;
 }
 
 .landing #upload {
   scroll-margin-top: 96px;
 }
 
-.landing .hero-target {
+.landing .drop-card {
   position: relative;
-  min-height: 560px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: min(520px, 100%);
+  margin-top: 32px;
+  padding: 40px 28px 32px;
+  border: 1px solid var(--line);
+  border-radius: 28px;
+  background:
+    radial-gradient(280px 120px at 50% 0%, rgba(57, 120, 246, 0.18), transparent 72%),
+    var(--sunken);
   cursor: pointer;
 }
 
-.landing .hero-target .stage {
-  z-index: 1;
-  height: 100%;
-  min-height: 560px;
-}
-
-.landing .hero-target.is-hot .stage {
+.landing .drop-card.is-hot {
   border-color: #3978f6;
-  box-shadow: inset 0 0 0 1px #3978f6, 0 0 0 8px rgba(57, 120, 246, 0.16);
+  box-shadow: inset 0 0 0 1px #3978f6;
 }
 
-.landing .hero-invite {
-  position: absolute;
-  z-index: 2;
-  top: 12px;
-  right: 12px;
-  left: 12px;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 8px 8px 8px 16px;
-  border: 1px solid var(--line);
-  border-radius: 999px;
-  background: rgba(17, 19, 24, 0.82);
-  backdrop-filter: blur(16px);
-}
-
-.landing .hero-invite p {
-  margin: 0;
-  font-size: 14px;
-  line-height: 1.3;
-}
-
-.landing .hero-invite .btn {
-  min-height: 44px;
-  padding-inline: 16px;
-}
-
-.landing .hero-target .float-source {
-  top: 108px;
-}
-
-.landing .drop-veil {
-  position: fixed;
-  z-index: 40;
-  inset: 0;
+.landing .drop-glyph {
   display: grid;
   place-items: center;
-  padding: 32px;
-  background: rgba(17, 19, 24, 0.78);
-  pointer-events: none;
+  width: 72px;
+  height: 72px;
+  margin-bottom: 16px;
+  border-radius: 50%;
+  background: rgba(57, 120, 246, 0.14);
+  color: #8eb0ff;
 }
 
-.landing .drop-veil p {
+.landing .drop-title {
   margin: 0;
-  color: var(--text);
   font-family: var(--font-display);
-  font-size: clamp(40px, 6vw, 72px);
+  font-size: 22px;
   font-weight: 700;
-  letter-spacing: -0.048em;
-  line-height: 0.95;
-  text-align: center;
+  letter-spacing: -0.03em;
+}
+
+.landing .drop-note {
+  max-width: 36ch;
+  margin: 8px 0 0;
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 1.45;
+}
+
+.landing .drop-card .btn {
+  min-height: 44px;
+  margin-top: 18px;
+}
+
+.landing .compat {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: 100%;
+  margin-top: 36px;
+}
+
+.landing .compat > p {
+  margin: 0;
+  color: var(--faint);
+  font-size: 12px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+
+.landing .compat ul {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: 18px 28px;
+  margin: 16px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.landing .compat li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: rgba(243, 245, 248, 0.82);
+}
+
+.landing .compat svg {
+  width: 22px;
+  height: 22px;
+  flex: none;
+}
+
+.landing .compat > p.compat-note {
+  max-width: 42ch;
+  margin-top: 14px;
+  color: var(--muted);
+  font-size: 13px;
+  letter-spacing: 0;
+  line-height: 1.4;
+  text-transform: none;
+}
+
+.landing .mark-rekordbox,
+.landing .mark-serato,
+.landing .mark-traktor,
+.landing .mark-vdj {
+  font-weight: 700;
+  letter-spacing: -0.04em;
+  line-height: 1;
+}
+
+.landing .mark-rekordbox {
+  font-size: 16px;
+  font-weight: 600;
+  letter-spacing: -0.05em;
+}
+
+.landing .mark-serato {
+  font-family: var(--font-display);
+  font-size: 18px;
+}
+
+.landing .mark-traktor {
+  font-size: 13px;
+  letter-spacing: 0.16em;
+}
+
+.landing .mark-vdj {
+  font-size: 16px;
+  letter-spacing: -0.03em;
 }
 
 .landing .hero h1 {
-  max-width: 9em;
+  max-width: 11em;
   font-size: clamp(46px, 5.4vw, 72px);
   line-height: 0.92;
   letter-spacing: -0.048em;
@@ -812,37 +873,15 @@
   }
 
   .landing .hero {
-    grid-template-columns: 1fr;
-    align-items: start;
-    min-height: 0;
     padding-top: 164px;
-  }
-
-  .landing .hero-copy {
-    justify-content: flex-start;
   }
 
   .landing #upload {
     scroll-margin-top: 164px;
   }
 
-  .landing .hero-target,
-  .landing .hero-target .stage {
-    min-height: 0;
-  }
-
-  .landing .hero-invite {
-    position: relative;
-    top: auto;
-    right: auto;
-    left: auto;
+  .landing .drop-card .btn {
     width: 100%;
-    margin-bottom: 12px;
-    justify-content: space-between;
-  }
-
-  .landing .hero-target .stage {
-    height: auto;
   }
 
   .landing #product,

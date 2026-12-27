@@ -25,7 +25,12 @@ describe('landing page', () => {
     const html = render('/', 'home');
     expect(html).toContain('Clean your library in seconds');
     expect(html).toContain('Less time in the folder.');
-    expect(html).toContain('Drop a track on the panel to start.');
+    expect(html).toContain('Drop a track here to start.');
+    expect(html).toContain('Compatible with');
+    expect(html).toContain('rekordbox');
+    expect(html).toContain('Serato');
+    expect(html).toContain('TRAKTOR');
+    expect(html).toContain('VirtualDJ');
     expect(html).toContain('Drop MP3s here');
     expect(html).toContain('Choose tracks');
     expect(html).toContain('Upload a track');
