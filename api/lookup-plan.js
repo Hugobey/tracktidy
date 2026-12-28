@@ -1,10 +1,9 @@
 import { genreChoice } from '../src/constants/genres.ts';
 
+export { LOOKUP_CACHE_MS, lookupKey } from '../src/lib/lookup-key.ts';
+
 /** iTunes, then Deezer, then MusicBrainz. Discogs is last. */
 export const LOOKUP_PROVIDERS = ['itunes', 'deezer', 'musicbrainz', 'discogs'];
-
-/** A finished name and genre can be reused. Failures are not stored. */
-export const LOOKUP_CACHE_MS = 7 * 24 * 60 * 60 * 1000;
 
 /** Discogs documents about 60 searches a minute. Stay under that. */
 export const DISCOGS_GAP_MS = 1100;
@@ -14,17 +13,6 @@ export const DISCOGS_GAP_MS = 1100;
  * A 503 means slow down. The anonymous pool's 50 per second is not this app's budget.
  */
 export const MUSICBRAINZ_GAP_MS = 1100;
-
-export function lookupKey(artist, title) {
-  const norm = (value) =>
-    String(value ?? '')
-      .normalize('NFKD')
-      .replace(/[\u0300-\u036f]/g, '')
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, ' ')
-      .trim();
-  return `${norm(artist)}|${norm(title)}`;
-}
 
 /** A dropdown label counts. A specific style is enough to stop before the next provider. */
 export function describeGenres(tags) {

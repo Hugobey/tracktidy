@@ -1,4 +1,4 @@
-import { LOOKUP_CACHE_MS, lookupKey } from '../../api/lookup-plan.js';
+import { LOOKUP_CACHE_MS, lookupKey } from './lookup-key.ts';
 import { genreChoice } from '../constants/genres.ts';
 
 export type TrackLookup = {

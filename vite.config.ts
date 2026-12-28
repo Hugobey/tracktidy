@@ -205,14 +205,15 @@ function stripeDevApi(secret: string, paymentLink: string, discogsToken: string)
             });
           return;
         }
-        if (raw.startsWith('/api/lookup')) {
+        const lookupUrl = new URL(raw, 'http://127.0.0.1');
+        if (lookupUrl.pathname === '/api/lookup') {
           if (req.method !== 'GET') {
             res.statusCode = 405;
             res.setHeader('Content-Type', 'application/json');
             res.end(JSON.stringify({ error: 'Use a GET request.' }));
             return;
           }
-          const params = new URL(raw, 'http://127.0.0.1').searchParams;
+          const params = lookupUrl.searchParams;
           void handleLookup(params.get('artist'), params.get('title'), {
             skipDiscogs: params.get('skipDiscogs') === '1',
             genre: params.get('genre') ?? '',
