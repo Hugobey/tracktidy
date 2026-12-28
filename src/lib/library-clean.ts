@@ -30,6 +30,12 @@ export type LibraryTrack = {
   albumLookup?: number;
   /** True after one genre lookup has finished. Stops a blank genre from being requested again. */
   genreMatched?: boolean;
+  /** The name, album, and genre pass finished. A reload displays this row and does not search again. */
+  lookupSettled?: boolean;
+  /** BPM and key were measured, including a quiet mix that has no key. A reload does not measure again. */
+  measureSettled?: boolean;
+  /** Cover search finished. A reload does not ask Discogs for artwork again. */
+  coverChecked?: boolean;
   /** Download folder name when the album tag was that folder. */
   folderLabel?: string;
 };
@@ -312,6 +318,8 @@ export type ArtworkRow = {
   coverUrl: string | null;
   artist: string;
   title: string;
+  /** The cover search already finished for this name. */
+  coverChecked?: boolean;
 };
 
 /** One lookup per track id plus the artist and title that were searched. */
@@ -345,6 +353,7 @@ export function displayedCover(
 /** A row needs no further cover lookup. A picture already on the row still gets one lookup. */
 export function artworkSettled(row: ArtworkRow, finished: ReadonlySet<string>): boolean {
   if (row.failed) return true;
+  if (row.coverChecked) return true;
   if (row.skeleton) return false;
   if (!row.artist.trim() || !row.title.trim()) return true;
   return finished.has(artworkLookupKey(row.id, row.artist, row.title));
@@ -392,13 +401,20 @@ export function autoCleanFields(fields: TrackFields): TrackFields {
 
 /** The stored artist, title, and remix follow the same readable rule as a new file. */
 export function readableLibraryNames<
-  T extends { fields: TrackFields; cleaned: TrackFields; namesMatched?: boolean; albumMatched?: boolean; albumLookup?: number },
+  T extends {
+    fields: TrackFields;
+    cleaned: TrackFields;
+    namesMatched?: boolean;
+    albumMatched?: boolean;
+    albumLookup?: number;
+    lookupSettled?: boolean;
+  },
 >(row: T): T {
   const fields = readableNameFields(row.fields);
   const cleaned = readableNameFields(row.cleaned);
   // A pass that finished without a name has to run again. The filename can still be split.
-  if (!fields.artist.trim() && !fields.title.trim() && (row.namesMatched || row.albumMatched)) {
-    return { ...row, fields, cleaned, namesMatched: false, albumMatched: false, albumLookup: 0 };
+  if (!fields.artist.trim() && !fields.title.trim() && (row.namesMatched || row.albumMatched || row.lookupSettled)) {
+    return { ...row, fields, cleaned, namesMatched: false, albumMatched: false, albumLookup: 0, lookupSettled: false };
   }
   if (fields === row.fields && cleaned === row.cleaned) return row;
   return { ...row, fields, cleaned };
@@ -465,9 +481,9 @@ export function albumIsDownloadFolder(album: string, shared: ReadonlySet<string>
  * album research runs once more.
  */
 export function trackNeedsNameMatch(
-  row: Pick<LibraryTrack, 'namesMatched' | 'albumMatched' | 'albumLookup' | 'failed' | 'skeleton' | 'fields' | 'cleaned'>,
+  row: Pick<LibraryTrack, 'namesMatched' | 'albumMatched' | 'albumLookup' | 'lookupSettled' | 'failed' | 'skeleton' | 'fields' | 'cleaned'>,
 ): boolean {
-  if (row.failed || row.skeleton) return false;
+  if (row.failed || row.skeleton || row.lookupSettled) return false;
   if (libraryFieldsDiffer(row.fields, row.cleaned)) return false;
   if (!row.namesMatched || !row.albumMatched) return true;
   return (row.albumLookup ?? 0) < ALBUM_LOOKUP;
@@ -475,14 +491,90 @@ export function trackNeedsNameMatch(
 
 /**
  * The genre cell stays open until a specific dropdown label is written.
- * A saved genreMatched flag does not close an empty or vague cell, or the
- * crate would skip Discogs and move on.
+ * A saved genreMatched flag does not close an empty or vague cell.
+ * lookupSettled means the search already finished, so a reload displays the row.
  */
 export function trackNeedsGenre(
-  row: Pick<LibraryTrack, 'failed' | 'skeleton' | 'fields'>,
+  row: Pick<LibraryTrack, 'failed' | 'skeleton' | 'lookupSettled' | 'fields'>,
 ): boolean {
-  if (row.failed || row.skeleton) return false;
+  if (row.failed || row.skeleton || row.lookupSettled) return false;
   return genreChoice([row.fields.genre ?? '']).specific === '';
+}
+
+/**
+ * A saved crate can display this row without another genre or album search.
+ * An empty genre stays open. A written label, including a broad one such as Dance, stays put.
+ */
+export function resumeLookupSettled(row: {
+  lookupSettled?: boolean;
+  namesMatched?: boolean;
+  albumMatched?: boolean;
+  albumLookup?: number;
+  genreMatched?: boolean;
+  fields: { genre?: string };
+}): boolean {
+  if (row.lookupSettled === true) return true;
+  if (!row.namesMatched || !row.albumMatched) return false;
+  if ((row.albumLookup ?? 0) < ALBUM_LOOKUP) return false;
+  const genre = row.fields.genre ?? '';
+  if (genreChoice([genre]).specific !== '') return true;
+  return row.genreMatched === true && genre.trim() !== '';
+}
+
+/** BPM and key are already on the row, or the measure pass finished without a number. */
+export function resumeMeasureSettled(row: {
+  measureSettled?: boolean;
+  fields: { bpm?: string; key?: string };
+}): boolean {
+  if (row.measureSettled === true) return true;
+  return Boolean((row.fields.bpm ?? '').trim() && (row.fields.key ?? '').trim());
+}
+
+export type CrateResumeRow = {
+  id: string;
+  failed?: boolean;
+  skeleton?: boolean;
+  lookupSettled?: boolean;
+  namesMatched?: boolean;
+  albumMatched?: boolean;
+  albumLookup?: number;
+  genreMatched?: boolean;
+  measureSettled?: boolean;
+  bands?: readonly { low: number; mid: number; high: number }[] | null;
+  fields: { genre?: string; bpm?: string; key?: string };
+};
+
+/** What a reload should still run. A finished row is absent from every list. */
+export function crateResumePlan(rows: readonly CrateResumeRow[]): { lookup: string[]; measure: string[]; wave: string[] } {
+  const lookup: string[] = [];
+  const measure: string[] = [];
+  const wave: string[] = [];
+  for (const row of rows) {
+    if (row.failed || row.skeleton) continue;
+    if (!resumeLookupSettled(row)) lookup.push(row.id);
+    if (!resumeMeasureSettled(row)) measure.push(row.id);
+    if (!row.bands || row.bands.length === 0) wave.push(row.id);
+  }
+  return { lookup, measure, wave };
+}
+
+/**
+ * Close the catalog pass when this row will not be searched again.
+ * A busy row, or one that still needs a genre or a name, stays open for the next visit.
+ */
+export function settleFinishedLookup<
+  T extends Parameters<typeof trackNeedsNameMatch>[0] & Parameters<typeof trackNeedsGenre>[0] & { lookupSettled?: boolean },
+>(row: T, open: boolean): T {
+  if (open || row.lookupSettled) return row;
+  if (trackNeedsGenre(row) || trackNeedsNameMatch(row)) return row;
+  return { ...row, lookupSettled: true };
+}
+
+/** Discogs stays one lookup at a time. After a 429, iTunes and Deezer can overlap. */
+export const CATALOG_CONCURRENCY = 4;
+
+export function matchPassWidth(discogsQuiet: boolean): number {
+  return discogsQuiet ? CATALOG_CONCURRENCY : 1;
 }
 
 export function visibleLibraryStatus(

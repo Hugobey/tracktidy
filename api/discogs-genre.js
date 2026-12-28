@@ -339,7 +339,8 @@ export async function handleDiscogsGenre(artistRaw, titleRaw, token, fetchImpl =
       return keep() ?? { status: 502, body: { styles: [], error: 'Discogs could not be reached. Try again.' } };
     }
     if (response.status === 429) {
-      return { status: 429, body: { styles: [], error: 'Discogs is busy. Wait a moment and try again.' } };
+      // A later album search must not throw away a style the first search already returned.
+      return keep() ?? { status: 429, body: { styles: [], error: 'Discogs is busy. Wait a moment and try again.' } };
     }
     if (!response.ok) {
       return keep() ?? { status: 502, body: { styles: [], error: 'Discogs did not return a genre.' } };

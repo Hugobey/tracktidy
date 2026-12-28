@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { combineCatalog, handleCatalog, titleCorrects } from '../api/catalog.js';
+import { combineCatalog, handleCatalog, LASTFM_MS, SOURCE_MS, titleCorrects } from '../api/catalog.js';
 import { coverImageUrl } from '../api/discogs-cover.js';
 import { mergeRelease } from '../src/lib/catalog.ts';
 import { searchDiscogsArtwork } from '../src/lib/artwork.ts';
@@ -142,6 +142,48 @@ describe('open catalogs', () => {
     });
     expect(result.body.cover).not.toContain('/64s/');
     expect(result.body.cover).not.toContain('album-before-tracks');
+  });
+
+  it('does not let a stalled Last.fm page hold iTunes and Deezer', async () => {
+    expect(LASTFM_MS).toBe(4000);
+    expect(LASTFM_MS).toBeLessThan(SOURCE_MS);
+    const started = Date.now();
+    const result = await handleCatalog('Daft Punk', 'One More Time', (input, init) => {
+      const url = String(input);
+      if (url.includes('last.fm')) {
+        return new Promise((_resolve, reject) => {
+          const signal = init?.signal;
+          if (!signal) {
+            reject(new Error('missing signal'));
+            return;
+          }
+          const fail = () => reject(new DOMException('The operation was aborted.', 'AbortError'));
+          if (signal.aborted) fail();
+          else signal.addEventListener('abort', fail, { once: true });
+        });
+      }
+      if (url.includes('itunes.apple.com')) {
+        return Promise.resolve(
+          jsonResponse({
+            resultCount: 1,
+            results: [
+              {
+                artistName: 'Daft Punk',
+                trackName: 'One More Time',
+                collectionName: 'Discovery',
+                primaryGenreName: 'Dance',
+              },
+            ],
+          }),
+        );
+      }
+      return Promise.resolve(jsonResponse({ data: [] }));
+    });
+    expect(Date.now() - started).toBeLessThan(1000);
+    expect(result.status).toBe(200);
+    expect(result.body.album).toBe('Discovery');
+    expect(result.body.tags).toContain('Dance');
+    expect(result.body.lookupFailed).toBe(false);
   });
 
   it('keeps a Deezer hit when the Last.fm page is a bot challenge', async () => {

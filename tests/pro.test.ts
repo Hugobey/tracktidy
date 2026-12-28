@@ -176,6 +176,7 @@ describe('crate artwork and duplicates', () => {
     expect(displayedCover(null, 'blob:file', '')).toBe('blob:file');
     expect(displayedCover(null, null, '')).toBeNull();
     expect(artworkSettled({ ...row, artist: '' }, new Set())).toBe(true);
+    expect(artworkSettled({ ...row, coverChecked: true }, new Set())).toBe(true);
     expect(artworkSettled(row, new Set([key]))).toBe(true);
     expect(artworkStep({ enabled: false, rows: [row], queued: 0, limit: 1, running: false, finished: new Set() })).toEqual({
       done: 0,
@@ -246,6 +247,8 @@ describe('crate editing', () => {
     expect(trackNeedsGenre({ ...fresh, fields: { ...cleaned, genre: '' } })).toBe(true);
     expect(trackNeedsGenre({ ...fresh, fields: { ...cleaned, genre: 'Electronic' } })).toBe(true);
     expect(trackNeedsGenre({ ...fresh, fields: { ...cleaned, genre: '' }, genreMatched: true })).toBe(true);
+    expect(trackNeedsGenre({ ...fresh, fields: { ...cleaned, genre: '' }, lookupSettled: true })).toBe(false);
+    expect(trackNeedsNameMatch({ ...fresh, lookupSettled: true })).toBe(false);
     expect(trackNeedsGenre({ ...fresh, failed: true, fields: { ...cleaned, genre: '' } })).toBe(false);
     const shared = sharedAlbumKeys(['Techno Downloads', 'techno downloads', 'OutRun']);
     expect(shared.has('techno downloads')).toBe(true);

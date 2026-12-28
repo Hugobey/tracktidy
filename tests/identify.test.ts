@@ -1372,6 +1372,48 @@ describe('Discogs catalog', () => {
     expect(rescued.discogsBusy).toBe(true);
   });
 
+  it('asks Discogs once when production is busy, then fills the playlist from the other catalogs', async () => {
+    const tracks = [
+      ['Daft Punk', 'One More Time'],
+      ['Disclosure', 'Latch'],
+      ['Fred again..', 'Delilah'],
+      ['Kavinsky', 'Nightcall'],
+    ] as const;
+    let discogsCalls = 0;
+    let catalogCalls = 0;
+    let quietUntil = 0;
+    const genres: string[] = [];
+    for (const [artist, title] of tracks) {
+      const decision = await resolveDiscogsTrack(
+        { sourceName: `${artist} - ${title}.mp3`, artist, title },
+        {
+          skipDiscogs: Date.now() < quietUntil,
+          discogs: async () => {
+            discogsCalls += 1;
+            return { styles: [], album: '', cover: '', lookupFailed: true, busy: true };
+          },
+          catalog: async () => {
+            catalogCalls += 1;
+            return {
+              artist,
+              title,
+              album: 'Discovery',
+              cover: '/api/discogs-cover?src=itunes',
+              tags: ['House'],
+              lookupFailed: false,
+            };
+          },
+        },
+      );
+      if (decision.discogsBusy) quietUntil = Date.now() + 60000;
+      genres.push(decision.genre ?? '');
+    }
+    expect(discogsCalls).toBe(1);
+    expect(catalogCalls).toBe(4);
+    expect(genres).toEqual(['House', 'House', 'House', 'House']);
+    expect(quietUntil).toBeGreaterThan(Date.now());
+  });
+
   it('keeps the other catalogs when Discogs is left alone for the rest of the playlist', async () => {
     let discogsCalls = 0;
     const decision = await resolveDiscogsTrack(

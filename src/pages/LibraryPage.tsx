@@ -41,6 +41,9 @@ import {
   sharedAlbumKeys,
   trackNeedsGenre,
   trackNeedsNameMatch,
+  matchPassWidth,
+  resumeMeasureSettled,
+  settleFinishedLookup,
   trackAudio,
   patternReviewFields,
   trackMatchesFilter,
@@ -221,6 +224,7 @@ function artworkRow(row: LibraryTrack): ArtworkRow {
     coverUrl: row.coverUrl,
     artist: row.fields.artist,
     title: row.fields.title,
+    coverChecked: row.coverChecked === true,
   };
 }
 
@@ -800,8 +804,10 @@ export default function LibraryPage() {
   }
 
   function needsAnalysis(row: LibraryTrack): boolean {
+    const waveMissing = !row.bands || row.bands.length === 0;
+    const measureMissing = !resumeMeasureSettled(row);
     return Boolean(trackAudio(row))
-      && !row.bands
+      && (waveMissing || measureMissing)
       && !row.failed
       && !row.skeleton
       && !failedWaves.current.has(row.id)
@@ -982,7 +988,9 @@ export default function LibraryPage() {
         rememberArtwork(artworkLookupKey(track.id, artist, title));
         const sameName = current.fields.artist.trim() === artist && current.fields.title.trim() === title;
         if (!sameName || workspaceRef.current.trackById(current.id)?.coverRemoved) continue;
-        setRows((rowsNow) => rowsNow.map((row) => (row.id === current.id ? withCover(row, url ?? '') : row)));
+        setRows((rowsNow) =>
+          rowsNow.map((row) => (row.id === current.id ? { ...withCover(row, url ?? ''), coverChecked: true } : row)),
+        );
       }
     });
     const settled = job.then(
@@ -1240,6 +1248,9 @@ export default function LibraryPage() {
     if (!needsBpm && !needsKey) {
       measureTries.current.delete(id);
       clearPause(id, 'measure');
+      if (!latest.measureSettled) {
+        setRows((current) => current.map((row) => (row.id === id ? { ...row, measureSettled: true } : row)));
+      }
       publishAttention();
       return;
     }
@@ -1272,33 +1283,52 @@ export default function LibraryPage() {
       publishAttention();
       return;
     }
-    if (bpm || key) {
-      setRows((current) => {
-        const next = current.map((row) => {
-          if (row.id !== id) return row;
-          const fields = { ...row.fields };
-          const cleaned = { ...row.cleaned };
-          if (!fields.bpm.trim() && bpm) {
-            fields.bpm = bpm;
-            cleaned.bpm = bpm;
-          }
-          if (!fields.key.trim() && key) {
-            fields.key = key;
-            cleaned.key = key;
-          }
-          return { ...row, fields, cleaned };
+    if (missed) {
+      if (bpm || key) {
+        setRows((current) => {
+          const next = current.map((row) => {
+            if (row.id !== id) return row;
+            const fields = { ...row.fields };
+            const cleaned = { ...row.cleaned };
+            if (!fields.bpm.trim() && bpm) {
+              fields.bpm = bpm;
+              cleaned.bpm = bpm;
+            }
+            if (!fields.key.trim() && key) {
+              fields.key = key;
+              cleaned.key = key;
+            }
+            return { ...row, fields, cleaned };
+          });
+          rowsRef.current = next;
+          return next;
         });
-        rowsRef.current = next;
-        return next;
+      }
+      noteMeasureMiss(id);
+      return;
+    }
+    setRows((current) => {
+      const next = current.map((row) => {
+        if (row.id !== id) return row;
+        const fields = { ...row.fields };
+        const cleaned = { ...row.cleaned };
+        if (!fields.bpm.trim() && bpm) {
+          fields.bpm = bpm;
+          cleaned.bpm = bpm;
+        }
+        if (!fields.key.trim() && key) {
+          fields.key = key;
+          cleaned.key = key;
+        }
+        return { ...row, fields, cleaned, measureSettled: true };
       });
-    }
-    if (missed) noteMeasureMiss(id);
-    else {
-      measureTries.current.delete(id);
-      analysisWait.current.delete(id);
-      clearPause(id, 'measure');
-      publishAttention();
-    }
+      rowsRef.current = next;
+      return next;
+    });
+    measureTries.current.delete(id);
+    analysisWait.current.delete(id);
+    clearPause(id, 'measure');
+    publishAttention();
   }
 
   async function remeasure(row: LibraryTrack) {
@@ -1467,7 +1497,7 @@ export default function LibraryPage() {
       const nameHeld = Date.now() < albumHold.current;
       const genreHeld = Date.now() < genreHold.current;
       const wantName = trackNeedsNameMatch(row);
-      const wantAlbum = !row.fields.album.trim() && !albumAsked.current.has(row.id);
+      const wantAlbum = !row.lookupSettled && !row.fields.album.trim() && !albumAsked.current.has(row.id);
       const wantGenre =
         trackNeedsGenre(row) && !genreDone.current.has(row.id) && !genreCooling.current.has(row.id);
       if ((wantName && !nameHeld) || (wantGenre && !genreHeld) || (wantAlbum && !nameHeld)) {
@@ -1552,18 +1582,30 @@ export default function LibraryPage() {
     const job = matchChain.current.then(async () => {
       try {
         const shared = crateAlbumKeys(rowsRef.current);
-        for (const track of pending) {
-          if (matchGen.current !== generation) return;
+        let halted = false;
+        const stopCrate = () => {
+          halted = true;
+          holdOffline(pending.map((row) => row.id));
+        };
+        const matchOne = async (track: LibraryTrack) => {
+          if (halted || matchGen.current !== generation) {
+            halted = true;
+            return;
+          }
           if (!browserOnline()) {
-            holdOffline(pending.map((row) => row.id));
-            break;
+            stopCrate();
+            return;
           }
           try {
           const latest = rowsRef.current.find((row) => row.id === track.id);
           matchQueued.current.delete(track.id);
           const needsName = Boolean(latest && trackNeedsNameMatch(latest) && Date.now() >= albumHold.current);
           const needsAlbum = Boolean(
-            latest && !latest.fields.album.trim() && !albumAsked.current.has(latest.id) && Date.now() >= albumHold.current,
+            latest &&
+              !latest.lookupSettled &&
+              !latest.fields.album.trim() &&
+              !albumAsked.current.has(latest.id) &&
+              Date.now() >= albumHold.current,
           );
           const needsGenre = Boolean(
             latest &&
@@ -1574,12 +1616,12 @@ export default function LibraryPage() {
           );
           if (!latest || (!needsName && !needsGenre && !needsAlbum)) {
             publishMatchProgress(true);
-            continue;
+            return;
           }
           let current = latest;
           if (!browserOnline()) {
-            holdOffline(pending.map((row) => row.id));
-            break;
+            stopCrate();
+            return;
           }
           activeMatch.current = current.id;
           publishAttention();
@@ -1592,10 +1634,13 @@ export default function LibraryPage() {
           } finally {
             if (activeMatch.current === current.id) activeMatch.current = null;
           }
-          if (matchGen.current !== generation) return;
+          if (matchGen.current !== generation) {
+            halted = true;
+            return;
+          }
           if (!browserOnline()) {
-            holdOffline(pending.map((row) => row.id));
-            break;
+            stopCrate();
+            return;
           }
           current = rowsRef.current.find((row) => row.id === track.id) ?? current;
           const discogsFailed = Boolean(decision.lookupFailed || decision.genreLookupFailed);
@@ -1617,7 +1662,10 @@ export default function LibraryPage() {
                 discogsEmpty,
               )
             : { genre: decision.genre ?? '', genreFailed: discogsFailed };
-          if (matchGen.current !== generation) return;
+          if (matchGen.current !== generation) {
+            halted = true;
+            return;
+          }
           current = rowsRef.current.find((row) => row.id === track.id) ?? current;
           const foundGenre = !heard.genreFailed && heard.genre ? heard.genre : '';
           let next = current;
@@ -1673,9 +1721,10 @@ export default function LibraryPage() {
           }
           if (!discogsFailed) {
             const picture = decision.cover ? await usableCover(decision.cover) : '';
-            next = withCover(next, picture);
+            next = { ...withCover(next, picture), coverChecked: true };
             rememberArtwork(artworkLookupKey(current.id, next.fields.artist, next.fields.title));
           }
+          next = settleFinishedLookup(next, wait !== null || discogsBusy);
           if (!transportRetry && !(discogsFailed && discogsBusy) && (needsAlbum || needsName)) albumAsked.current.add(current.id);
           if (wait === null && !discogsBusy) {
             const stillOpen = trackNeedsGenre(next) || (needsName && trackNeedsNameMatch(next));
@@ -1689,11 +1738,22 @@ export default function LibraryPage() {
           publishAttention();
           } catch {
             if (!browserOnline()) {
-              holdOffline(pending.map((row) => row.id));
-              break;
+              stopCrate();
+              return;
             }
             noteThrownMatch(track.id);
           }
+        };
+        let index = 0;
+        while (index < pending.length && !halted && matchGen.current === generation) {
+          if (!browserOnline()) {
+            stopCrate();
+            break;
+          }
+          const width = matchPassWidth(Date.now() < discogsQuietUntil.current);
+          const wave = pending.slice(index, index + width);
+          index += wave.length;
+          await Promise.all(wave.map((track) => matchOne(track)));
         }
       } finally {
         pending.forEach((row) => matchQueued.current.delete(row.id));
@@ -2299,13 +2359,17 @@ export default function LibraryPage() {
             artworkLookupKey(row.id, patch?.artist ?? base.fields.artist, patch?.title ?? base.fields.title),
           );
         }
-        return {
+        const stillOpen = albumMissed.has(row.id) && !genreReady.has(row.id);
+        const finished: LibraryTrack = {
           ...base,
           namesMatched: true,
           albumMatched: albumDone ? true : row.albumMatched === true,
           albumLookup: albumDone ? ALBUM_LOOKUP : (row.albumLookup ?? 0),
           genreMatched: genreReady.has(row.id) || row.genreMatched === true,
+          coverChecked: covers.has(row.id) ? true : row.coverChecked === true,
+          lookupSettled: stillOpen ? false : row.lookupSettled === true,
         };
+        return settleFinishedLookup(finished, stillOpen);
       });
       if (flagged.some((row, index) => row !== rowsRef.current[index])) setRows(flagged);
       if (patches.size > 0) {
@@ -2433,13 +2497,20 @@ export default function LibraryPage() {
     }
     const next = rowsRef.current.map((item) =>
       item.id === id
-        ? { ...item, failed: false, analysing: Boolean(trackAudio(item) && !item.bands), scanning: false, skeleton: false }
+        ? {
+            ...item,
+            failed: false,
+            analysing: Boolean(trackAudio(item) && (!item.bands || !item.fields.bpm.trim() || !item.fields.key.trim())),
+            scanning: false,
+            skeleton: false,
+            lookupSettled: false,
+            measureSettled: false,
+            coverChecked: false,
+          }
         : item,
     );
     publishRows(next);
     schedulePendingAnalysis();
-    const refreshed = next.find((item) => item.id === id);
-    if (refreshed?.bands && (!refreshed.fields.bpm.trim() || !refreshed.fields.key.trim())) void remeasure(refreshed);
     scheduleMatchRef.current();
     scheduleArtRef.current();
   }

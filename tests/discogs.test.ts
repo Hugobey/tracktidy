@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import { handleDiscogsCover } from '../api/discogs-cover.js';
 import {
   createDiscogsGate,
@@ -10,7 +10,7 @@ import {
   handleDiscogsGenre,
   nameFromDiscogsResults,
 } from '../api/discogs-genre.js';
-import { createDiscogsQueue, lookupDiscogsFile, lookupDiscogsRelease } from '../src/lib/discogs.ts';
+import { createDiscogsQueue, lookupDiscogsFile, lookupDiscogsRelease, releaseDiscogsQuiet } from '../src/lib/discogs.ts';
 
 function jsonResponse(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
@@ -282,6 +282,21 @@ describe('Discogs genre lookup', () => {
     expect(result.body.styles).toEqual([]);
   });
 
+  it('keeps a style already found when the album search is busy', async () => {
+    let calls = 0;
+    const result = await handleDiscogsGenre('Kavinsky', 'Nightcall (Original Mix)', 'token-test', () => {
+      calls += 1;
+      if (calls === 1) {
+        return Promise.resolve(jsonResponse({ results: [{ style: ['House'], cover_image: 'https://i.discogs.com/night.jpg' }] }));
+      }
+      return Promise.resolve(new Response('', { status: 429 }));
+    });
+    expect(calls).toBe(2);
+    expect(result.status).toBe(200);
+    expect(result.body.styles).toEqual(['House']);
+    expect(result.body.cover).toBe('https://i.discogs.com/night.jpg');
+  });
+
   it('keeps the studio album and ignores a different artist', () => {
     const catalog = discogsCatalog(
       {
@@ -317,6 +332,10 @@ describe('Discogs genre lookup', () => {
 });
 
 describe('Discogs lookup queue', () => {
+  beforeEach(() => {
+    releaseDiscogsQuiet();
+  });
+
   it('waits between lookups', async () => {
     const enqueue = createDiscogsQueue(50);
     const started = Date.now();
@@ -328,20 +347,28 @@ describe('Discogs lookup queue', () => {
     expect(Date.now() - started).toBeGreaterThanOrEqual(80);
   });
 
-  it('marks a 429 as busy and a 503 as a miss', async () => {
+  it('marks a 429 as busy and does not call Discogs again until the quiet window ends', async () => {
     const previous = globalThis.fetch;
+    let calls = 0;
     globalThis.fetch = async (input) => {
+      calls += 1;
       const url = String(input);
       if (url.includes('Fisher')) return new Response('', { status: 429 });
       return new Response('', { status: 503 });
     };
     try {
       const busy = await lookupDiscogsRelease('Fisher', 'Losing It');
-      const down = await lookupDiscogsRelease('Kavinsky', 'Nightcall');
+      const skipped = await lookupDiscogsRelease('Kavinsky', 'Nightcall');
       expect(busy).toMatchObject({ lookupFailed: true, busy: true, styles: [] });
+      expect(skipped).toMatchObject({ lookupFailed: true, busy: true, styles: [] });
+      expect(calls).toBe(1);
+      releaseDiscogsQuiet();
+      const down = await lookupDiscogsRelease('Kavinsky', 'Nightcall');
       expect(down.lookupFailed).toBe(true);
       expect(down.busy).toBeUndefined();
+      expect(calls).toBe(2);
     } finally {
+      releaseDiscogsQuiet();
       globalThis.fetch = previous;
     }
   });

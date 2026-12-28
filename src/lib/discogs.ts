@@ -34,7 +34,24 @@ export function createDiscogsQueue(gapMs: number) {
 
 const DISCOGS_GAP_MS = 1100;
 const DISCOGS_FETCH_MS = 70000;
+const DISCOGS_QUIET_MS = 60000;
 const enqueueDiscogs = createDiscogsQueue(import.meta.env.VITEST ? 0 : DISCOGS_GAP_MS);
+
+/** After a 429, this tab does not call Discogs again until this time. */
+let discogsBusyUntil = 0;
+
+export function noteDiscogsBusy(waitMs = DISCOGS_QUIET_MS): void {
+  const wait = Number.isFinite(waitMs) && waitMs > 0 ? waitMs : DISCOGS_QUIET_MS;
+  discogsBusyUntil = Math.max(discogsBusyUntil, Date.now() + wait);
+}
+
+export function releaseDiscogsQuiet(): void {
+  discogsBusyUntil = 0;
+}
+
+function discogsIsQuiet(): boolean {
+  return Date.now() < discogsBusyUntil;
+}
 
 function discogsRequest(): RequestInit {
   if (typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function') {
@@ -61,11 +78,16 @@ export async function lookupDiscogsRelease(artist: string, title: string): Promi
   const song = title.trim();
   const empty = { styles: [], album: '', cover: '', lookupFailed: false };
   if (!name || !song) return empty;
+  if (discogsIsQuiet()) return { ...empty, lookupFailed: true, busy: true };
   return enqueueDiscogs(async () => {
+    if (discogsIsQuiet()) return { ...empty, lookupFailed: true, busy: true };
     try {
       const params = new URLSearchParams({ artist: name, title: song });
       const response = await fetch(`/api/discogs-genre?${params}`, discogsRequest());
-      if (response.status === 429) return { ...empty, lookupFailed: true, busy: true };
+      if (response.status === 429) {
+        noteDiscogsBusy();
+        return { ...empty, lookupFailed: true, busy: true };
+      }
       if (response.status >= 500 || !response.ok) return { ...empty, lookupFailed: true };
       const body: unknown = await response.json();
       const record = body && typeof body === 'object' ? body : {};
@@ -87,11 +109,16 @@ export async function lookupDiscogsFile(file: string): Promise<DiscogsFileHit> {
   const name = file.trim();
   const empty = { styles: [], album: '', cover: '', artist: '', title: '', lookupFailed: false };
   if (!name) return empty;
+  if (discogsIsQuiet()) return { ...empty, lookupFailed: true, busy: true };
   return enqueueDiscogs(async () => {
+    if (discogsIsQuiet()) return { ...empty, lookupFailed: true, busy: true };
     try {
       const params = new URLSearchParams({ file: name });
       const response = await fetch(`/api/discogs-genre?${params}`, discogsRequest());
-      if (response.status === 429) return { ...empty, lookupFailed: true, busy: true };
+      if (response.status === 429) {
+        noteDiscogsBusy();
+        return { ...empty, lookupFailed: true, busy: true };
+      }
       if (response.status >= 500 || !response.ok) return { ...empty, lookupFailed: true };
       const body: unknown = await response.json();
       const record = body && typeof body === 'object' ? body : {};

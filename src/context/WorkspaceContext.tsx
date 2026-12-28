@@ -300,6 +300,9 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         albumMatched: row.albumMatched === true,
         albumLookup: typeof row.albumLookup === 'number' && row.albumLookup > 0 ? row.albumLookup : 0,
         genreMatched: row.genreMatched === true,
+        lookupSettled: row.lookupSettled === true,
+        measureSettled: row.measureSettled === true,
+        coverChecked: row.coverChecked === true,
         folderLabel: row.folderLabel?.trim() || undefined,
       } satisfies CrateTrack;
     });
@@ -390,6 +393,9 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       albumMatched: existing?.albumMatched === true,
       albumLookup: typeof existing?.albumLookup === 'number' && existing.albumLookup > 0 ? existing.albumLookup : 0,
       genreMatched: existing?.genreMatched === true,
+      lookupSettled: existing?.lookupSettled === true,
+      measureSettled: existing?.measureSettled === true,
+      coverChecked: existing?.coverChecked === true,
       folderLabel: existing?.folderLabel?.trim() || undefined,
     };
     let next: CrateTrack[];

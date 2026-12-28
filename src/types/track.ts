@@ -49,6 +49,12 @@ export type CrateTrack = {
   albumLookup?: number;
   /** True after one genre lookup has finished. */
   genreMatched?: boolean;
+  /** The name, album, and genre pass finished. A reload displays this row. */
+  lookupSettled?: boolean;
+  /** BPM and key were measured, including a quiet mix that has no key. */
+  measureSettled?: boolean;
+  /** Cover search finished. A reload does not ask again. */
+  coverChecked?: boolean;
   /** Download folder name when the album tag was that folder. */
   folderLabel?: string;
 };
@@ -127,6 +133,9 @@ export function toLibraryRow(track: CrateTrack): CrateLibraryRow {
     albumMatched: track.albumMatched === true,
     albumLookup: typeof track.albumLookup === 'number' && track.albumLookup > 0 ? track.albumLookup : 0,
     genreMatched: track.genreMatched === true,
+    lookupSettled: track.lookupSettled === true,
+    measureSettled: track.measureSettled === true,
+    coverChecked: track.coverChecked === true,
     folderLabel: track.folderLabel?.trim() || undefined,
   };
 }

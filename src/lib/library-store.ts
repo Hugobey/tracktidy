@@ -1,5 +1,6 @@
 import type { LibraryToken } from './library-name.ts';
-import type { LibraryTrack } from './library-clean.ts';
+import { resumeLookupSettled, resumeMeasureSettled, type LibraryTrack } from './library-clean.ts';
+import type { WaveBand } from './audio.ts';
 import type { FallbackPayload, TrackFields } from './types.ts';
 
 const DB_NAME = 'tracktidy-library';
@@ -20,6 +21,13 @@ export type StoredTrack = {
   albumMatched?: boolean;
   albumLookup?: number;
   genreMatched?: boolean;
+  lookupSettled?: boolean;
+  measureSettled?: boolean;
+  coverChecked?: boolean;
+  /** Drawn waveform. Restored so a reload does not decode the file again. */
+  bands?: WaveBand[] | null;
+  /** Same-origin cover path. Blob URLs from the file are not stored. */
+  coverUrl?: string | null;
   folderLabel?: string;
 };
 
@@ -41,6 +49,22 @@ function database(): Promise<IDBDatabase> {
   });
 }
 
+function storedBands(bands: LibraryTrack['bands'] | undefined): WaveBand[] | null {
+  if (!bands || bands.length === 0) return null;
+  const next: WaveBand[] = [];
+  for (const band of bands) {
+    if (!band || !Number.isFinite(band.low) || !Number.isFinite(band.mid) || !Number.isFinite(band.high)) return null;
+    next.push({ low: band.low, mid: band.mid, high: band.high });
+  }
+  return next;
+}
+
+/** Catalog covers survive a reload. A blob URL from the file does not. */
+export function storedCoverUrl(url: string | null | undefined): string | null {
+  if (typeof url !== 'string') return null;
+  return url.startsWith('/api/discogs-cover?') ? url : null;
+}
+
 export function packCrate(kind: StoredCrate['kind'], tokens: LibraryToken[], rows: LibraryTrack[]): StoredCrate {
   return {
     kind,
@@ -58,6 +82,11 @@ export function packCrate(kind: StoredCrate['kind'], tokens: LibraryToken[], row
       albumMatched: row.albumMatched === true,
       albumLookup: typeof row.albumLookup === 'number' && row.albumLookup > 0 ? row.albumLookup : 0,
       genreMatched: row.genreMatched === true,
+      lookupSettled: row.lookupSettled === true,
+      measureSettled: row.measureSettled === true,
+      coverChecked: row.coverChecked === true,
+      bands: storedBands(row.bands),
+      coverUrl: storedCoverUrl(row.coverUrl),
       folderLabel: row.folderLabel?.trim() || undefined,
     })),
   };
@@ -78,16 +107,24 @@ export function unpackCrate(stored: StoredCrate): { kind: StoredCrate['kind']; t
     tokens: stored.tokens.map((token) => ({ ...token })),
     rows: stored.rows.map((row) => {
       const file = fileFromStored(row);
-      const { buffer: _buffer, file: _saved, ...rest } = row;
+      const { buffer: _buffer, file: _saved, bands: _bands, coverUrl: _cover, ...rest } = row;
+      const fields = { ...row.fields };
+      const measureSettled = resumeMeasureSettled({ measureSettled: row.measureSettled, fields });
+      const lookupSettled = resumeLookupSettled({ ...row, fields });
+      const bands = storedBands(row.bands);
+      const coverUrl = storedCoverUrl(row.coverUrl);
+      const coverChecked = row.coverChecked === true || lookupSettled;
+      // A finished row displays at once. Only a missing wave or measure looks busy.
+      const analysing = Boolean(file) && (!bands || !measureSettled);
       return {
       ...rest,
       file,
-      fields: { ...row.fields },
+      fields,
       cleaned: { ...row.cleaned },
       original: { ...row.original },
-      bands: null,
-      analysing: Boolean(file),
-      coverUrl: null,
+      bands,
+      analysing,
+      coverUrl,
       skeleton: false,
       scanning: false,
       failed: false,
@@ -96,6 +133,9 @@ export function unpackCrate(stored: StoredCrate): { kind: StoredCrate['kind']; t
       albumMatched: row.albumMatched === true,
       albumLookup: typeof row.albumLookup === 'number' && row.albumLookup > 0 ? row.albumLookup : 0,
       genreMatched: row.genreMatched === true,
+      lookupSettled,
+      measureSettled,
+      coverChecked,
       folderLabel: row.folderLabel?.trim() || undefined,
       };
     }),

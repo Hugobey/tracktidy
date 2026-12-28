@@ -1,5 +1,11 @@
 const USER_AGENT = 'TrackTidy/0.1 +https://www.track-tidy.com';
-const SOURCE_MS = 20000;
+export const SOURCE_MS = 20000;
+/** Last.fm's challenge page can sit open. It must not hold iTunes and Deezer for the full catalog wait. */
+export const LASTFM_MS = 4000;
+
+function lastfmTimeout() {
+  return process.env.VITEST ? 40 : LASTFM_MS;
+}
 const CHROME_BINARIES = [
   '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
   '/Applications/Chromium.app/Contents/MacOS/Chromium',
@@ -279,11 +285,11 @@ async function searchDeezer(artist, title, fetchImpl) {
 const BROWSER_AGENT =
   'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36';
 
-async function getHtml(url, fetchImpl) {
+async function getHtml(url, fetchImpl, timeoutMs = SOURCE_MS) {
   try {
     const response = await fetchImpl(url, {
       headers: { Accept: 'text/html', 'Accept-Language': 'en', 'User-Agent': BROWSER_AGENT },
-      signal: typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function' ? AbortSignal.timeout(SOURCE_MS) : undefined,
+      signal: typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function' ? AbortSignal.timeout(timeoutMs) : undefined,
     });
     if (!response.ok) return { failed: true, body: '' };
     const body = await response.text();
@@ -404,13 +410,14 @@ function firstTrack(html) {
 }
 
 async function searchLastfm(artist, title, fetchImpl) {
-  const page = await getHtml(`https://www.last.fm/search?${new URLSearchParams({ q: `${artist} ${title}` })}`, fetchImpl);
+  const wait = lastfmTimeout();
+  const page = await getHtml(`https://www.last.fm/search?${new URLSearchParams({ q: `${artist} ${title}` })}`, fetchImpl, wait);
   if (page.failed) return { failed: true };
   const track = firstTrack(page.body);
   if (!track) return { failed: false, hit: [] };
   let tags = [];
   if (track.trackHref) {
-    const detail = await getHtml(new URL(track.trackHref, 'https://www.last.fm').href, fetchImpl);
+    const detail = await getHtml(new URL(track.trackHref, 'https://www.last.fm').href, fetchImpl, wait);
     if (!detail.failed) tags = pageTags(detail.body);
   }
   return {
