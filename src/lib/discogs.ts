@@ -4,7 +4,7 @@ export type DiscogsRelease = {
   /** Same-origin cover URL. Empty when Discogs has no usable image. */
   cover: string;
   lookupFailed: boolean;
-  /** Discogs returned 429. The crate waits before asking again. A 503 does not set this. */
+  /** Discogs returned 429. This tab skips Discogs until the quiet window ends. A 503 does not set this. */
   busy?: boolean;
 };
 
@@ -34,7 +34,8 @@ export function createDiscogsQueue(gapMs: number) {
 
 const DISCOGS_GAP_MS = 1100;
 const DISCOGS_FETCH_MS = 70000;
-const DISCOGS_QUIET_MS = 60000;
+/** Cloudflare's shared address stays over Discogs' limit. A one-minute pause only asks again. */
+export const DISCOGS_QUIET_MS = 10 * 60 * 1000;
 const enqueueDiscogs = createDiscogsQueue(import.meta.env.VITEST ? 0 : DISCOGS_GAP_MS);
 
 /** After a 429, this tab does not call Discogs again until this time. */

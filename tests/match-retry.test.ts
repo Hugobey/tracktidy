@@ -3,11 +3,13 @@ import {
   ANALYSIS_AUTO_LIMIT,
   GENRE_RETRY_MS,
   MATCH_AUTO_LIMIT,
+  acceptCatalogGenre,
   analysisRetryDelay,
   blankFillDelay,
   crateLinkNote,
   isTonalMiss,
   matchRetryDelay,
+  matchWaitAfterLookup,
 } from '../src/lib/library-clean.ts';
 
 describe('match retry', () => {
@@ -38,6 +40,16 @@ describe('match retry', () => {
   it('treats a quiet mix as a finished answer', () => {
     expect(isTonalMiss('Not enough tonal information to estimate a key.')).toBe(true);
     expect(isTonalMiss('Tempo detection took too long and was stopped.')).toBe(false);
+  });
+
+  it('keeps a catalog genre when Discogs is busy instead of asking again', () => {
+    expect(matchWaitAfterLookup(4000, true, 20000)).toBe(4000);
+    expect(matchWaitAfterLookup(null, true, 20000)).toBeNull();
+    expect(matchWaitAfterLookup(null, false, 20000)).toBe(20000);
+    expect(acceptCatalogGenre('Electro', true)).toBe(true);
+    expect(acceptCatalogGenre('House', true)).toBe(true);
+    expect(acceptCatalogGenre('  ', true)).toBe(false);
+    expect(acceptCatalogGenre('Electro', false)).toBe(false);
   });
 
   it('picks one crate line, with offline ahead of a paused row', () => {

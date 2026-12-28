@@ -41,7 +41,9 @@ import {
   sharedAlbumKeys,
   trackNeedsGenre,
   trackNeedsNameMatch,
+  acceptCatalogGenre,
   matchPassWidth,
+  matchWaitAfterLookup,
   resumeMeasureSettled,
   settleFinishedLookup,
   trackAudio,
@@ -72,6 +74,7 @@ import { loadCrate, packCrate, saveCrate, sealCrate, unpackCrate, unsealRows, wi
 import { useWorkspace } from '../context/WorkspaceContext.tsx';
 import { fitArtwork, loadArtwork, searchDiscogsArtwork } from '../lib/artwork.ts';
 import { resolveRowGenre } from '../lib/audio-genre.ts';
+import { DISCOGS_QUIET_MS } from '../lib/discogs.ts';
 import { matchSummary, resolveDiscogsTrack, type MatchCounts, type NameDecision } from '../lib/identify.ts';
 import { stopPreview } from '../lib/preview-audio.ts';
 import { readTrack, rejectionForFile } from '../lib/metadata.ts';
@@ -1679,23 +1682,21 @@ export default function LibraryPage() {
             });
             next = withGenre(next, foundGenre, settled);
           }
+          // Cloudflare's shared address makes Discogs return 429. That does not clear in a minute.
+          // This row keeps the catalog genre. The tracks after it skip Discogs.
+          if (discogsBusy) {
+            discogsQuietUntil.current = Math.max(discogsQuietUntil.current, Date.now() + DISCOGS_QUIET_MS);
+          }
+          const discogsUnavailable = discogsBusy || Date.now() < discogsQuietUntil.current;
           let later: number | null = null;
-          if (!discogsBusy && !transportRetry && !transportGaveUp && trackNeedsGenre(next)) {
+          if (!discogsUnavailable && !transportRetry && !transportGaveUp && trackNeedsGenre(next)) {
             const passes = (blankPasses.current.get(next.id) ?? 0) + 1;
             blankPasses.current.set(next.id, passes);
             later = blankFillDelay(passes);
-          } else if (!trackNeedsGenre(next)) {
+          } else if (!trackNeedsGenre(next) || discogsUnavailable) {
             blankPasses.current.delete(next.id);
           }
-          // Cloudflare's shared address makes Discogs return 429 after the first track.
-          // That row waits. The tracks after it keep going through the other catalogs.
-          if (discogsBusy) {
-            const until = Date.now() + 60000;
-            discogsQuietUntil.current = Math.max(discogsQuietUntil.current, until);
-            catalogBusyUntil.current = Math.max(catalogBusyUntil.current, until);
-          }
-          const busyWait = discogsBusy && trackNeedsGenre(next) ? 60000 : null;
-          const wait = transportRetry ? retryDelay : (busyWait ?? later);
+          const wait = matchWaitAfterLookup(transportRetry ? retryDelay : null, discogsUnavailable, later);
           if (wait !== null) {
             matchNotBefore.current.set(next.id, Date.now() + wait);
             clearPause(next.id, 'lookup');
@@ -1724,9 +1725,17 @@ export default function LibraryPage() {
             next = { ...withCover(next, picture), coverChecked: true };
             rememberArtwork(artworkLookupKey(current.id, next.fields.artist, next.fields.title));
           }
-          next = settleFinishedLookup(next, wait !== null || discogsBusy);
+          if (acceptCatalogGenre(next.fields.genre, discogsUnavailable) && !transportRetry) {
+            const namesDone = !trackNeedsNameMatch(next);
+            next = { ...next, genreMatched: true, lookupSettled: namesDone ? true : next.lookupSettled === true };
+            genreDone.current.add(next.id);
+            clearPause(next.id, 'lookup');
+          } else if (discogsUnavailable && !transportRetry && wait === null && trackNeedsGenre(next)) {
+            pauseRow(next.id, 'lookup');
+          }
+          next = settleFinishedLookup(next, wait !== null);
           if (!transportRetry && !(discogsFailed && discogsBusy) && (needsAlbum || needsName)) albumAsked.current.add(current.id);
-          if (wait === null && !discogsBusy) {
+          if (wait === null && !discogsUnavailable) {
             const stillOpen = trackNeedsGenre(next) || (needsName && trackNeedsNameMatch(next));
             if (stillOpen) pauseRow(next.id, 'lookup');
             else clearPause(next.id, 'lookup');
@@ -2291,9 +2300,7 @@ export default function LibraryPage() {
         }
         if (decision.discogsBusy) {
           skipDiscogs = true;
-          const until = Date.now() + 60000;
-          discogsQuietUntil.current = Math.max(discogsQuietUntil.current, until);
-          catalogBusyUntil.current = Math.max(catalogBusyUntil.current, until);
+          discogsQuietUntil.current = Math.max(discogsQuietUntil.current, Date.now() + DISCOGS_QUIET_MS);
         }
         if (matchGen.current !== gen) return;
         if (!browserOnline()) {

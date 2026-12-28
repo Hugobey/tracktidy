@@ -570,6 +570,28 @@ export function settleFinishedLookup<
   return { ...row, lookupSettled: true };
 }
 
+/**
+ * Wait before asking this track again.
+ * A dropped connection still retries. A Discogs 429 does not: the other catalogs already answered.
+ */
+export function matchWaitAfterLookup(
+  transportRetry: number | null,
+  discogsUnavailable: boolean,
+  blankWait: number | null,
+): number | null {
+  if (transportRetry !== null) return transportRetry;
+  if (discogsUnavailable) return null;
+  return blankWait;
+}
+
+/**
+ * Close the genre cell when Discogs will not answer and a catalog label is already written.
+ * Electro and Pop / Dance count. An empty cell stays open for Retry.
+ */
+export function acceptCatalogGenre(genre: string, discogsUnavailable: boolean): boolean {
+  return discogsUnavailable && genre.trim() !== '';
+}
+
 /** Discogs stays one lookup at a time. After a 429, iTunes and Deezer can overlap. */
 export const CATALOG_CONCURRENCY = 4;
 

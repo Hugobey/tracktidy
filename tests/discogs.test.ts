@@ -10,7 +10,7 @@ import {
   handleDiscogsGenre,
   nameFromDiscogsResults,
 } from '../api/discogs-genre.js';
-import { createDiscogsQueue, lookupDiscogsFile, lookupDiscogsRelease, releaseDiscogsQuiet } from '../src/lib/discogs.ts';
+import { createDiscogsQueue, DISCOGS_QUIET_MS, lookupDiscogsFile, lookupDiscogsRelease, releaseDiscogsQuiet } from '../src/lib/discogs.ts';
 
 function jsonResponse(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
@@ -359,6 +359,7 @@ describe('Discogs lookup queue', () => {
     try {
       const busy = await lookupDiscogsRelease('Fisher', 'Losing It');
       const skipped = await lookupDiscogsRelease('Kavinsky', 'Nightcall');
+      expect(DISCOGS_QUIET_MS).toBe(10 * 60 * 1000);
       expect(busy).toMatchObject({ lookupFailed: true, busy: true, styles: [] });
       expect(skipped).toMatchObject({ lookupFailed: true, busy: true, styles: [] });
       expect(calls).toBe(1);
