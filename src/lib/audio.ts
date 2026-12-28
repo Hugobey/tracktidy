@@ -177,11 +177,11 @@ export function waveformPeaks(buffer: AudioBuffer, buckets = 96): number[] {
   return peaks.map((peak) => peak / top);
 }
 
-function analysisWindow(duration: number): { offset: number; seconds: number; full: boolean } {
-  if (duration <= 90) return { offset: 0, seconds: duration, full: true };
-  const offset = Math.min(20, Math.max(0, duration * 0.15));
-  const seconds = Math.min(60, Math.max(8, duration - offset));
-  return { offset, seconds, full: false };
+/** Where tempo and key listen. A long track uses the middle minute, not the intro. */
+export function analysisWindow(duration: number): { offset: number; seconds: number; full: boolean } {
+  if (!Number.isFinite(duration) || duration <= 90) return { offset: 0, seconds: Math.max(0, duration) || 0, full: true };
+  const seconds = 60;
+  return { offset: Math.max(0, (duration - seconds) / 2), seconds, full: false };
 }
 
 export async function detectBpm(buffer: AudioBuffer, ms = ANALYSIS_STEP_MS): Promise<BpmDetection> {
@@ -191,7 +191,7 @@ export async function detectBpm(buffer: AudioBuffer, ms = ANALYSIS_STEP_MS): Pro
     ms,
     'Tempo detection took too long and was stopped.',
   );
-  const where = full ? 'the full track' : 'a 60-second section';
+  const where = full ? 'the full track' : 'the middle minute';
   return {
     bpm: String(result.bpm),
     detail: `Detected from ${where}. The detector folds tempo into 90–180 BPM, so half or double time is possible.`,
@@ -224,7 +224,7 @@ export async function detectKey(buffer: AudioBuffer, ms = ANALYSIS_STEP_MS): Pro
   if (!estimate) {
     throw new Error('Not enough tonal information to estimate a key.');
   }
-  const where = full ? 'the full track' : 'a 60-second section';
+  const where = full ? 'the full track' : 'the middle minute';
   const close = estimate.close ? ` Close to ${estimate.close}.` : '';
   const confidence = estimate.low ? ' Low confidence.' : '';
   return {
