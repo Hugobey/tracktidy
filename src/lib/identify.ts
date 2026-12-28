@@ -740,6 +740,16 @@ export async function resolveDiscogsTrack(
   const named: NameDecision = title && (title !== decision.title || artist !== decision.artist)
     ? { ...decision, artist, title, outcome: decision.outcome === 'unsplit' ? 'matched' : decision.outcome }
     : { ...decision, artist, title };
+  // A Discogs 429 on the shared production address must not be asked again for the
+  // rest of this pass. iTunes, Deezer, and Last.fm still fill the row.
+  if (deps.skipDiscogs) {
+    if (!artist || !title) return { ...named, cover: '' };
+    return releaseFrom(
+      named,
+      { styles: [], album: '', cover: '', lookupFailed: false },
+      await catalogFor(deps, named.artist.trim() || artist, named.title.trim() || title),
+    );
+  }
   if (!artist && title && looseCandidate(title) && (deps.discogsFile || !deps.fetch)) {
     try {
       const loose = await (deps.discogsFile ?? lookupDiscogsFile)(input.sourceName || title);

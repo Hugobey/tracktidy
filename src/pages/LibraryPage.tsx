@@ -446,7 +446,8 @@ export default function LibraryPage() {
   /** Discogs failed. Kept out of the queue until the backoff timer fires. */
   const genreCooling = useRef(new Set<string>());
   const genreHold = useRef(0);
-  const genreRetry = useRef<number | null>(null);
+  /** After a Discogs 429, later tracks in this crate use the other catalogs. */
+  const discogsQuietUntil = useRef(0);
   const tokensRef = useRef(tokens);
   const kindRef = useRef(kind);
   const proRef = useRef(pro.pro);
@@ -1499,28 +1500,6 @@ export default function LibraryPage() {
     setMatching(running || counts.done < counts.total);
   }
 
-  function armGenreRetry() {
-    if (genreRetry.current !== null) return;
-    const wait = Math.max(0, genreHold.current - Date.now());
-    genreRetry.current = window.setTimeout(() => {
-      genreRetry.current = null;
-      if (Date.now() < genreHold.current) {
-        armGenreRetry();
-        return;
-      }
-      catalogBusyUntil.current = 0;
-      genreCooling.current.clear();
-      scheduleMatchRef.current();
-      publishAttention();
-    }, wait);
-  }
-
-  function noteGenreMiss(id: string) {
-    genreCooling.current.add(id);
-    genreHold.current = Date.now() + 60000;
-    armGenreRetry();
-  }
-
   function armAlbumRetry() {
     if (albumRetry.current !== null) return;
     const wait = Math.max(0, albumHold.current - Date.now());
@@ -1549,7 +1528,7 @@ export default function LibraryPage() {
     return false;
   }
 
-  /** Discogs runs first. A dropped lookup retries on its own. After the cap, the row shows Retry. Only a 429 waits a minute. */
+  /** Discogs runs first. A dropped lookup retries on its own. A 429 leaves that row for later and keeps searching the rest. */
   function scheduleMatchNames() {
     if (!hydratedRef.current || kindRef.current !== 'files') return;
     if (draining.current) return;
@@ -1606,7 +1585,8 @@ export default function LibraryPage() {
           publishAttention();
           let decision: NameDecision & { cover: string };
           try {
-            decision = await resolveDiscogsTrack(matchInput(current, shared));
+            const quiet = Date.now() < discogsQuietUntil.current;
+            decision = await resolveDiscogsTrack(matchInput(current, shared), quiet ? { skipDiscogs: true } : {});
           } catch {
             decision = lookupMiss(current);
           } finally {
@@ -1659,16 +1639,20 @@ export default function LibraryPage() {
           } else if (!trackNeedsGenre(next)) {
             blankPasses.current.delete(next.id);
           }
-          const wait = transportRetry ? retryDelay : later;
+          // Cloudflare's shared address makes Discogs return 429 after the first track.
+          // That row waits. The tracks after it keep going through the other catalogs.
+          if (discogsBusy) {
+            const until = Date.now() + 60000;
+            discogsQuietUntil.current = Math.max(discogsQuietUntil.current, until);
+            catalogBusyUntil.current = Math.max(catalogBusyUntil.current, until);
+          }
+          const busyWait = discogsBusy && trackNeedsGenre(next) ? 60000 : null;
+          const wait = transportRetry ? retryDelay : (busyWait ?? later);
           if (wait !== null) {
             matchNotBefore.current.set(next.id, Date.now() + wait);
             clearPause(next.id, 'lookup');
             armMatchRetry();
           } else matchNotBefore.current.delete(next.id);
-          if (discogsBusy && trackNeedsGenre(next)) {
-            catalogBusyUntil.current = Math.max(catalogBusyUntil.current, Date.now() + 60000);
-            noteGenreMiss(next.id);
-          }
           if (!trackNeedsGenre(next)) {
             genreDone.current.add(next.id);
             clearPause(next.id, 'lookup');
@@ -1703,19 +1687,6 @@ export default function LibraryPage() {
           }
           publishMatchProgress(true);
           publishAttention();
-          if (discogsBusy) {
-            const until = Date.now() + 60000;
-            catalogBusyUntil.current = Math.max(catalogBusyUntil.current, until);
-            if (genreHold.current < until) {
-              genreHold.current = until;
-              armGenreRetry();
-            }
-            if (albumHold.current < until) {
-              albumHold.current = until;
-              armAlbumRetry();
-            }
-            break;
-          }
           } catch {
             if (!browserOnline()) {
               holdOffline(pending.map((row) => row.id));
@@ -2029,7 +2000,6 @@ export default function LibraryPage() {
 
   useEffect(() => () => {
     if (albumRetry.current !== null) window.clearTimeout(albumRetry.current);
-    if (genreRetry.current !== null) window.clearTimeout(genreRetry.current);
     if (artRetry.current !== null) window.clearTimeout(artRetry.current);
     if (matchRetryTimer.current !== null) window.clearTimeout(matchRetryTimer.current);
     if (analysisTimer.current !== null) window.clearTimeout(analysisTimer.current);
@@ -2241,6 +2211,7 @@ export default function LibraryPage() {
       publishMatchJob({ done: 0, total: targets.length });
       setNote(null);
       const shared = crateAlbumKeys(rowsRef.current);
+      let skipDiscogs = Date.now() < discogsQuietUntil.current;
       const albumMissed = new Set<string>();
       const genreReady = new Set<string>();
       const covers = new Map<string, string>();
@@ -2254,9 +2225,15 @@ export default function LibraryPage() {
         }
         let decision: NameDecision & { cover: string };
         try {
-          decision = await resolveDiscogsTrack(matchInput(row, shared));
+          decision = await resolveDiscogsTrack(matchInput(row, shared), skipDiscogs ? { skipDiscogs: true } : {});
         } catch {
           decision = lookupMiss(row);
+        }
+        if (decision.discogsBusy) {
+          skipDiscogs = true;
+          const until = Date.now() + 60000;
+          discogsQuietUntil.current = Math.max(discogsQuietUntil.current, until);
+          catalogBusyUntil.current = Math.max(catalogBusyUntil.current, until);
         }
         if (matchGen.current !== gen) return;
         if (!browserOnline()) {

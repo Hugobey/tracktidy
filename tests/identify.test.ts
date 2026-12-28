@@ -1372,6 +1372,33 @@ describe('Discogs catalog', () => {
     expect(rescued.discogsBusy).toBe(true);
   });
 
+  it('keeps the other catalogs when Discogs is left alone for the rest of the playlist', async () => {
+    let discogsCalls = 0;
+    const decision = await resolveDiscogsTrack(
+      { sourceName: 'Chiodan - personana.mp3', artist: 'Chiodan', title: 'personana' },
+      {
+        skipDiscogs: true,
+        discogs: async () => {
+          discogsCalls += 1;
+          return { styles: ['Trance'], album: 'Wrong', cover: '', lookupFailed: false };
+        },
+        catalog: async () => ({
+          artist: 'Chiodan',
+          title: 'Persoana',
+          album: 'Persoana',
+          cover: '/api/discogs-cover?src=deezer',
+          tags: ['house'],
+          lookupFailed: false,
+        }),
+      },
+    );
+    expect(discogsCalls).toBe(0);
+    expect(decision.discogsBusy).toBeUndefined();
+    expect(decision.genre).toBe('House');
+    expect(decision.album).toBe('Persoana');
+    expect(decision.title).toBe('Persoana');
+  });
+
   it('uses the other catalogs when Discogs is busy', async () => {
     const decision = await resolveDiscogsTrack(
       { sourceName: 'Chiodan - personana.mp3', artist: 'Chiodan', title: 'personana' },

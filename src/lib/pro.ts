@@ -101,7 +101,7 @@ export const PRO_COPY = {
   libraryStop: 'Stop analysis',
   libraryOffline: "You're offline. Matching and analysis continue when the connection returns.",
   libraryLookupRetry: 'A lookup did not finish. Those tracks retry on their own.',
-  libraryBusyRetry: 'The catalog is busy. The rest of the crate retries in a minute.',
+  libraryBusyRetry: 'Discogs is busy. The other catalogs are still checking this crate.',
   libraryRetryPaused: 'Some tracks still need a lookup. Use Retry on the row.',
   libraryRetryAnalysis: 'Analysis did not finish on some tracks. Use Retry on the row.',
   libraryStrip: 'Strip Promo Tags',
