@@ -36,10 +36,33 @@ export function createDiscogsGate(gapMs = DISCOGS_GAP_MS) {
 
 const paceDiscogs = process.env.VITEST ? () => Promise.resolve() : createDiscogsGate();
 
-async function discogsSearch(fetchImpl, params, headers, timeoutMs = DISCOGS_SEARCH_MS) {
-  await paceDiscogs();
+function discogsTarget(params) {
+  const relay = typeof process !== 'undefined' && process.env.DISCOGS_RELAY_URL ? String(process.env.DISCOGS_RELAY_URL).trim() : '';
+  const query = params.toString();
+  const direct = { url: `https://api.discogs.com/database/search?${query}`, relay: false };
+  if (!relay) return direct;
+  let parsed;
+  try {
+    parsed = new URL(relay);
+  } catch {
+    return direct;
+  }
+  const local = parsed.hostname === '127.0.0.1' || parsed.hostname === 'localhost';
+  if (parsed.protocol !== 'https:' && !local) return direct;
+  return { url: `${relay.replace(/\/$/, '')}/v1/database/search?${query}`, relay: true };
+}
+
+async function discogsSearch(fetchImpl, params, headers, timeoutMs = DISCOGS_SEARCH_MS, paced = true) {
+  if (paced) await paceDiscogs();
   const signal = typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function' ? AbortSignal.timeout(timeoutMs) : undefined;
-  return fetchImpl(`https://api.discogs.com/database/search?${params}`, signal ? { headers, signal } : { headers });
+  const target = discogsTarget(params);
+  const nextHeaders = { ...headers };
+  if (target.relay) {
+    delete nextHeaders.Authorization;
+    const secret = typeof process !== 'undefined' && process.env.DISCOGS_RELAY_SECRET ? String(process.env.DISCOGS_RELAY_SECRET) : '';
+    if (secret) nextHeaders.Authorization = `Bearer ${secret}`;
+  }
+  return fetchImpl(target.url, signal ? { headers: nextHeaders, signal } : { headers: nextHeaders });
 }
 
 /** Style names first, then the broader Discogs genre, in result order. */
@@ -299,7 +322,7 @@ export async function handleDiscogsFile(fileRaw, token, fetchImpl = fetch) {
   };
 }
 
-export async function handleDiscogsGenre(artistRaw, titleRaw, token, fetchImpl = fetch, started = Date.now()) {
+export async function handleDiscogsGenre(artistRaw, titleRaw, token, fetchImpl = fetch, started = Date.now(), options = {}) {
   const artist = String(artistRaw ?? '').trim().slice(0, 200);
   const title = String(titleRaw ?? '').trim().slice(0, 200);
   if (!artist || !title) {
@@ -313,6 +336,8 @@ export async function handleDiscogsGenre(artistRaw, titleRaw, token, fetchImpl =
     Authorization: `Discogs token=${token.trim()}`,
     'User-Agent': USER_AGENT,
   };
+  const maxQueries = Number.isFinite(options.maxQueries) && options.maxQueries > 0 ? options.maxQueries : Number.POSITIVE_INFINITY;
+  let queried = 0;
   let last = { status: 200, body: { styles: [], album: '', cover: '' } };
   const keep = () => {
     const body = last.body;
@@ -320,6 +345,24 @@ export async function handleDiscogsGenre(artistRaw, titleRaw, token, fetchImpl =
     return null;
   };
   for (const [name, song] of discogsQueries(artist, title)) {
+    if (queried >= maxQueries) return last;
+    queried += 1;
+    if (options.acquire) {
+      const slot = await options.acquire();
+      if (slot && slot.ok === false) {
+        return (
+          keep() ?? {
+            status: 429,
+            body: { styles: [], error: 'Discogs is busy. Wait a moment and try again.' },
+            retryAfterMs: slot.waitMs,
+            held: slot.held === true,
+            deferred: slot.held !== true,
+            called: false,
+          }
+        );
+      }
+      if (slot?.waitMs > 0) await new Promise((resolve) => setTimeout(resolve, slot.waitMs));
+    }
     const waitMs = searchWaitMs(started);
     // A later album search must not throw away a style the first search already returned.
     if (last.body.styles.length > 0 && waitMs < DISCOGS_SEARCH_MS) return last;
@@ -334,13 +377,15 @@ export async function handleDiscogsGenre(artistRaw, titleRaw, token, fetchImpl =
     });
     let response;
     try {
-      response = await discogsSearch(fetchImpl, params, headers, waitMs);
+      response = await discogsSearch(fetchImpl, params, headers, waitMs, !options.acquire);
     } catch {
       return keep() ?? { status: 502, body: { styles: [], error: 'Discogs could not be reached. Try again.' } };
     }
     if (response.status === 429) {
+      const retryAfter = Number(response.headers?.get?.('retry-after'));
+      const retryAfterMs = Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter * 1000 : 60000;
       // A later album search must not throw away a style the first search already returned.
-      return keep() ?? { status: 429, body: { styles: [], error: 'Discogs is busy. Wait a moment and try again.' } };
+      return keep() ?? { status: 429, body: { styles: [], error: 'Discogs is busy. Wait a moment and try again.' }, retryAfterMs, called: true };
     }
     if (!response.ok) {
       return keep() ?? { status: 502, body: { styles: [], error: 'Discogs did not return a genre.' } };
@@ -360,7 +405,7 @@ export async function handleDiscogsGenre(artistRaw, titleRaw, token, fetchImpl =
       } else if (!last.body.cover && catalog.cover) {
         last = { status: 200, body: { ...last.body, cover: catalog.cover } };
       }
-      if (last.body.styles.length > 0 && last.body.album) return last;
+      if (last.body.styles.length > 0 && (options.needAlbum === false || last.body.album)) return last;
     } catch {
       return keep() ?? { status: 502, body: { styles: [], error: 'Discogs did not return a genre.' } };
     }

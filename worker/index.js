@@ -3,7 +3,10 @@ import checkPro from '../api/check-pro.js';
 import confirmCheckout from '../api/confirm-checkout.js';
 import discogsCover from '../api/discogs-cover.js';
 import discogsGenre from '../api/discogs-genre.js';
+import lookup, { bindLookupGate, lookupStatsHandler } from '../api/lookup.js';
 import posthogConfig from '../api/posthog-config.js';
+
+export { LookupGate } from './lookup-gate.js';
 
 const routes = new Map([
   ['/api/catalog', catalog],
@@ -11,6 +14,8 @@ const routes = new Map([
   ['/api/confirm-checkout', confirmCheckout],
   ['/api/discogs-cover', discogsCover],
   ['/api/discogs-genre', discogsGenre],
+  ['/api/lookup', lookup],
+  ['/api/lookup-stats', lookupStatsHandler],
   ['/api/posthog-config', posthogConfig],
 ]);
 
@@ -20,6 +25,9 @@ function applySecrets(env) {
   if (typeof env.STRIPE_SECRET_KEY === 'string') process.env.STRIPE_SECRET_KEY = env.STRIPE_SECRET_KEY;
   if (typeof env.VITE_POSTHOG_KEY === 'string') process.env.VITE_POSTHOG_KEY = env.VITE_POSTHOG_KEY;
   if (typeof env.VITE_POSTHOG_HOST === 'string') process.env.VITE_POSTHOG_HOST = env.VITE_POSTHOG_HOST;
+  if (typeof env.DISCOGS_RELAY_URL === 'string') process.env.DISCOGS_RELAY_URL = env.DISCOGS_RELAY_URL;
+  if (typeof env.DISCOGS_RELAY_SECRET === 'string') process.env.DISCOGS_RELAY_SECRET = env.DISCOGS_RELAY_SECRET;
+  bindLookupGate(env.LOOKUP_GATE);
 }
 
 /** Run one Vercel-style API handler from a Cloudflare request. Page files never come through here. */

@@ -1,0 +1,241 @@
+import { beforeEach, describe, expect, it } from 'vitest';
+import { handleLookup, lookupGateForTests, resetLookupForTests } from '../api/lookup.js';
+import { createMemoryGate } from '../worker/lookup-gate.js';
+
+function json(body: unknown, status = 200, headers: Record<string, string> = {}) {
+  return new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json', ...headers } });
+}
+
+function itunes(genre: string, title = 'One More Time', album = 'Discovery') {
+  return json({
+    resultCount: 1,
+    results: [{
+      artistName: 'Daft Punk',
+      trackName: title,
+      collectionName: album,
+      primaryGenreName: genre,
+      artworkUrl100: 'https://is1-ssl.mzstatic.com/image/thumb/song/100x100bb.jpg',
+    }],
+  });
+}
+
+describe('sequenced metadata lookup', () => {
+  beforeEach(() => {
+    resetLookupForTests();
+  });
+
+  it('stops at iTunes when the name and a specific genre are already known', async () => {
+    const calls: string[] = [];
+    const fetchImpl = async (url: string | URL | Request) => {
+      const href = String(url);
+      calls.push(href);
+      if (href.includes('itunes.apple.com')) return itunes('House');
+      return json({}, 404);
+    };
+    const result = await handleLookup('Daft Punk', 'One More Time', { fetchImpl, token: 'token' });
+    expect(result.status).toBe(200);
+    expect(result.body.providers).toEqual(['itunes']);
+    expect(result.body.tags).toContain('House');
+    expect(result.body.album).toBe('Discovery');
+    expect(result.body.discogsUsed).toBe(false);
+    expect(calls.some((url) => url.includes('deezer') || url.includes('musicbrainz') || url.includes('discogs'))).toBe(false);
+  });
+
+  it('asks Deezer and MusicBrainz for a style, then keeps Electro without Discogs', async () => {
+    const calls: string[] = [];
+    const fetchImpl = async (url: string | URL | Request) => {
+      const href = String(url);
+      calls.push(href);
+      if (href.includes('itunes.apple.com')) return itunes('Electro');
+      if (href.includes('api.deezer.com/search')) {
+        return json({ data: [{ title: 'One More Time', artist: { name: 'Daft Punk' }, album: { id: 9, title: 'Discovery' } }] });
+      }
+      if (href.includes('api.deezer.com/album/9')) return json({ genres: { data: [{ name: 'Electro' }] } });
+      if (href.includes('musicbrainz.org/ws/2/recording?')) {
+        return json({ recordings: [{ id: 'rec-1', title: 'One More Time', score: 100, 'artist-credit': [{ name: 'Daft Punk' }], tags: [] }] });
+      }
+      if (href.includes('musicbrainz.org/ws/2/recording/rec-1')) return json({ tags: [{ name: 'electronic', count: 2 }] });
+      return json({ results: [] }, 500);
+    };
+    const result = await handleLookup('Daft Punk', 'One More Time', { fetchImpl, token: 'token' });
+    expect(result.body.providers).toEqual(['itunes', 'deezer', 'musicbrainz']);
+    expect(result.body.discogsUsed).toBe(false);
+    expect(calls.some((url) => url.includes('discogs'))).toBe(false);
+    const again = await handleLookup('daft punk', 'one more time', { fetchImpl, token: 'token' });
+    expect(again.body.cache).toBe('hit');
+    expect(calls.filter((url) => url.includes('itunes')).length).toBe(1);
+  });
+
+  it('calls Discogs once when no genre was found, and does not cache a 429', async () => {
+    let discogsCalls = 0;
+    const fetchImpl = async (url: string | URL | Request) => {
+      const href = String(url);
+      if (href.includes('itunes.apple.com')) return json({ results: [] });
+      if (href.includes('api.deezer.com')) return json({ data: [] });
+      if (href.includes('musicbrainz.org')) return json({ recordings: [] });
+      if (href.includes('discogs.com')) {
+        discogsCalls += 1;
+        return json({ message: 'busy' }, 429, { 'retry-after': '30' });
+      }
+      return json({}, 404);
+    };
+    const first = await handleLookup('Daft Punk', 'One More Time', { fetchImpl, token: 'token' });
+    expect(first.body.discogsBusy).toBe(true);
+    expect(first.body.discogsUsed).toBe(true);
+    expect(discogsCalls).toBe(1);
+    const repeat = await handleLookup('Daft Punk', 'One More Time', { fetchImpl, token: 'token' });
+    expect(repeat.body.cache).toBe('miss');
+    expect(repeat.body.discogsBusy).toBe(true);
+    expect(discogsCalls).toBe(1);
+    resetLookupForTests();
+    const gate = lookupGateForTests();
+    await gate.hold('discogs', 60000);
+    let blocked = 0;
+    const second = await handleLookup('Disclosure', 'Latch', {
+      token: 'token',
+      fetchImpl: async (url: string | URL | Request) => {
+        const href = String(url);
+        if (href.includes('discogs.com')) blocked += 1;
+        if (href.includes('itunes.apple.com')) return json({ results: [] });
+        if (href.includes('api.deezer.com')) return json({ data: [] });
+        if (href.includes('musicbrainz.org')) return json({ recordings: [] });
+        return json({}, 404);
+      },
+    });
+    expect(second.body.discogsBusy).toBe(true);
+    expect(blocked).toBe(0);
+  });
+
+  it('shares one request between two identical tracks', async () => {
+    let itunesCalls = 0;
+    const fetchImpl = async () => {
+      itunesCalls += 1;
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      return itunes('House');
+    };
+    const [left, right] = await Promise.all([
+      handleLookup('Daft Punk', 'One More Time', { fetchImpl, token: 'token' }),
+      handleLookup('Daft Punk', 'One More Time', { fetchImpl, token: 'token' }),
+    ]);
+    expect(left.body.album).toBe('Discovery');
+    expect(right.body.album).toBe('Discovery');
+    expect(itunesCalls).toBe(1);
+  });
+
+  it('continues after an iTunes failure and records a match without Discogs', async () => {
+    const fetchImpl = async (url: string | URL | Request) => {
+      const href = String(url);
+      if (href.includes('itunes.apple.com')) return json({}, 500);
+      if (href.includes('api.deezer.com/search')) {
+        return json({
+          data: [{ title: 'One More Time', artist: { name: 'Daft Punk' }, album: { id: 3, title: 'Discovery', cover_xl: 'https://cdn-images.dzcdn.net/images/cover/abc/1000x1000-000000-80-0-0.jpg' } }],
+        });
+      }
+      if (href.includes('api.deezer.com/album/3')) return json({ genres: { data: [{ name: 'House' }] } });
+      return json({}, 404);
+    };
+    const result = await handleLookup('Daft Punk', 'One More Time', { fetchImpl, token: 'token' });
+    expect(result.body.providers).toEqual(['deezer']);
+    expect(result.body.tags).toContain('House');
+    expect(result.body.lookupFailed).toBe(false);
+    const stats = await lookupGateForTests().stats();
+    expect(stats.errors).toBeGreaterThan(0);
+    expect(stats.withoutDiscogs).toBeGreaterThan(0);
+    expect(stats.matches).toBeGreaterThan(0);
+    expect(stats.itunesRequests).toBeGreaterThan(0);
+    expect(stats.deezerRequests).toBeGreaterThan(0);
+  });
+
+  it('asks Discogs once when the album is already known, and twice only to fill a missing album', async () => {
+    const discogsBody = (album: boolean) => json({
+      results: [{
+        title: album ? 'Daft Punk - Discovery' : 'Daft Punk - One More Time',
+        style: ['House'],
+        format: album ? ['Album'] : ['Single'],
+        cover_image: 'https://i.discogs.com/cover.jpg',
+      }],
+    });
+    let discogsCalls = 0;
+    const withAlbum = async (url: string | URL | Request) => {
+      const href = String(url);
+      if (href.includes('itunes.apple.com')) return itunes('Dance', 'One More Time (Original Mix)', 'Discovery');
+      if (href.includes('api.deezer.com')) return json({ data: [] });
+      if (href.includes('musicbrainz.org')) return json({ recordings: [] });
+      if (href.includes('discogs.com')) {
+        discogsCalls += 1;
+        return discogsBody(true);
+      }
+      return json({}, 404);
+    };
+    const known = await handleLookup('Daft Punk', 'One More Time (Original Mix)', { fetchImpl: withAlbum, token: 'token' });
+    expect(known.body.album).toBe('Discovery');
+    expect(known.body.tags).toContain('House');
+    expect(discogsCalls).toBe(1);
+
+    resetLookupForTests();
+    discogsCalls = 0;
+    let discogsRound = 0;
+    const missingAlbum = async (url: string | URL | Request) => {
+      const href = String(url);
+      if (href.includes('itunes.apple.com')) return itunes('Dance', 'One More Time (Original Mix)', '');
+      if (href.includes('api.deezer.com')) return json({ data: [] });
+      if (href.includes('musicbrainz.org')) return json({ recordings: [] });
+      if (href.includes('discogs.com')) {
+        discogsCalls += 1;
+        discogsRound += 1;
+        return discogsBody(discogsRound > 1);
+      }
+      return json({}, 404);
+    };
+    const filled = await handleLookup('Daft Punk', 'One More Time (Original Mix)', { fetchImpl: missingAlbum, token: 'token' });
+    expect(filled.body.album).toBe('Discovery');
+    expect(discogsCalls).toBe(2);
+  });
+
+  it('keeps going when MusicBrainz is limited and does not call it again', async () => {
+    let musicbrainzCalls = 0;
+    const fetchImpl = async (url: string | URL | Request) => {
+      const href = String(url);
+      if (href.includes('itunes.apple.com') || href.includes('api.deezer.com')) return json({ results: [], data: [] });
+      if (href.includes('musicbrainz.org')) {
+        musicbrainzCalls += 1;
+        return json({ message: 'slow down' }, 503, { 'retry-after': '1' });
+      }
+      if (href.includes('discogs.com')) {
+        return json({
+          results: [{ title: 'Daft Punk - Discovery', style: ['House'], format: ['Album'], cover_image: 'https://i.discogs.com/cover.jpg' }],
+        });
+      }
+      return json({}, 404);
+    };
+    const result = await handleLookup('Daft Punk', 'One More Time', { fetchImpl, token: 'token' });
+    expect(musicbrainzCalls).toBe(1);
+    expect(result.body.discogsUsed).toBe(true);
+    expect(result.body.tags).toContain('House');
+    expect(result.body.discogsBusy).toBe(false);
+    const stats = await lookupGateForTests().stats();
+    expect(stats.limited).toBe(1);
+    expect(stats.musicbrainzRequests).toBe(1);
+    expect(stats.discogsRequests).toBe(1);
+  });
+});
+
+describe('shared provider gate', () => {
+  it('spaces Discogs and lets a third caller continue without waiting in line', async () => {
+    const gate = createMemoryGate(1100);
+    const first = await gate.acquire('discogs');
+    const second = await gate.acquire('discogs');
+    const third = await gate.acquire('discogs');
+    expect(first.ok).toBe(true);
+    expect(first.waitMs).toBe(0);
+    expect(second.ok).toBe(true);
+    expect(second.waitMs).toBeGreaterThan(0);
+    expect(second.waitMs).toBeLessThanOrEqual(1100);
+    expect(third.ok).toBe(false);
+    expect(third.held).toBe(false);
+    await gate.hold('discogs', 30000);
+    const held = await gate.acquire('discogs');
+    expect(held.ok).toBe(false);
+    expect(held.held).toBe(true);
+  });
+});

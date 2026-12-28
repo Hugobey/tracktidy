@@ -7,6 +7,10 @@
   "vars": {
     "VITE_POSTHOG_HOST": "https://eu.i.posthog.com"
   },
+  "durable_objects": {
+    "bindings": [{ "name": "LOOKUP_GATE", "class_name": "LookupGate" }]
+  },
+  "migrations": [{ "tag": "v1-lookup-gate", "new_classes": ["LookupGate"] }],
   "assets": {
     "directory": "./dist",
     "binding": "ASSETS",

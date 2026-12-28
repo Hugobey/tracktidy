@@ -8,8 +8,9 @@ import {
   type RecordingLookup,
   type RecordingName,
 } from './artwork.ts';
-import { EMPTY_CATALOG, lookupOpenCatalog, mergeRelease, type CatalogHit } from './catalog.ts';
+import { catalogCoverSrc, EMPTY_CATALOG, lookupOpenCatalog, mergeRelease, type CatalogHit } from './catalog.ts';
 import { lookupDiscogsFile, lookupDiscogsStyles, type DiscogsRelease } from './discogs.ts';
+import { lookupTrackMetadata } from './track-lookup.ts';
 
 export type ParsedName = {
   artist: string;
@@ -43,6 +44,8 @@ export type NameDecision = ParsedName & {
   discogsEmpty?: boolean;
   /** Discogs returned 429. The rest of this crate waits. A 503 does not. */
   discogsBusy?: boolean;
+  /** iTunes, Deezer, and MusicBrainz finished with a genre, so the row does not ask again. */
+  catalogSettled?: boolean;
 };
 
 export type MatchCounts = {
@@ -740,6 +743,33 @@ export async function resolveDiscogsTrack(
   const named: NameDecision = title && (title !== decision.title || artist !== decision.artist)
     ? { ...decision, artist, title, outcome: decision.outcome === 'unsplit' ? 'matched' : decision.outcome }
     : { ...decision, artist, title };
+  // Live lookups ask iTunes, Deezer, and MusicBrainz before Discogs.
+  // Tests pass their own Discogs or catalog stub and keep the older path.
+  if (!deps.discogs && !deps.catalog && !deps.fetch && !deps.discogsFile && artist && title) {
+    try {
+      const hit = await lookupTrackMetadata(artist, title, { skipDiscogs: deps.skipDiscogs === true, genre: input.genre });
+      const cover = hit.cover.startsWith('/api/discogs-cover?') ? hit.cover : catalogCoverSrc(hit.cover);
+      const missed = hit.lookupFailed && !hit.artist && hit.tags.length === 0 && hit.styles.length === 0 && !hit.album;
+      const decision = releaseFrom(
+        named,
+        { styles: hit.styles, album: '', cover: '', lookupFailed: missed, busy: hit.discogsBusy },
+        {
+          artist: hit.artist,
+          title: hit.title,
+          album: hit.album,
+          cover,
+          tags: hit.tags,
+          lookupFailed: false,
+        },
+      );
+      if (!hit.lookupFailed && !hit.discogsBusy && (hit.tags.length > 0 || hit.styles.length > 0)) {
+        return { ...decision, catalogSettled: true };
+      }
+      return decision;
+    } catch {
+      return { ...named, lookupFailed: true, genreLookupFailed: true, albumLookupFailed: true, cover: '' };
+    }
+  }
   // A Discogs 429 on the shared production address must not be asked again for the
   // rest of this pass. iTunes, Deezer, and Last.fm still fill the row.
   if (deps.skipDiscogs) {

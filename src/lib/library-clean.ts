@@ -592,6 +592,14 @@ export function acceptCatalogGenre(genre: string, discogsUnavailable: boolean): 
   return discogsUnavailable && genre.trim() !== '';
 }
 
+/**
+ * Close the genre cell when iTunes, Deezer, and MusicBrainz already finished the lookup.
+ * A broad label counts. An empty cell stays open. Discogs being busy is a separate case.
+ */
+export function acceptSequencedGenre(genre: string, catalogSettled: boolean): boolean {
+  return catalogSettled && genre.trim() !== '';
+}
+
 /** Discogs stays one lookup at a time. After a 429, iTunes and Deezer can overlap. */
 export const CATALOG_CONCURRENCY = 4;
 

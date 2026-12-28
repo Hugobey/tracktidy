@@ -426,6 +426,13 @@ async function searchLastfm(artist, title, fetchImpl) {
   };
 }
 
+/** One catalog. The lookup calls these in order instead of all at once. */
+export async function searchCatalogProvider(provider, artist, title, fetchImpl = fetch) {
+  if (provider === 'deezer') return searchDeezer(artist, title, fetchImpl);
+  if (provider === 'itunes') return searchItunes(artist, title, fetchImpl);
+  return { failed: true, hit: [] };
+}
+
 function emptyBody(lookupFailed) {
   return { artist: '', title: '', album: '', cover: '', tags: [], lookupFailed };
 }

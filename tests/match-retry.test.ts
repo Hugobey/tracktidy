@@ -4,6 +4,7 @@ import {
   GENRE_RETRY_MS,
   MATCH_AUTO_LIMIT,
   acceptCatalogGenre,
+  acceptSequencedGenre,
   analysisRetryDelay,
   blankFillDelay,
   crateLinkNote,
@@ -50,6 +51,10 @@ describe('match retry', () => {
     expect(acceptCatalogGenre('House', true)).toBe(true);
     expect(acceptCatalogGenre('  ', true)).toBe(false);
     expect(acceptCatalogGenre('Electro', false)).toBe(false);
+    expect(acceptSequencedGenre('Electro', true)).toBe(true);
+    expect(acceptSequencedGenre('House', true)).toBe(true);
+    expect(acceptSequencedGenre('Electro', false)).toBe(false);
+    expect(acceptSequencedGenre('  ', true)).toBe(false);
   });
 
   it('picks one crate line, with offline ahead of a paused row', () => {

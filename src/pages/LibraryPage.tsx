@@ -42,6 +42,7 @@ import {
   trackNeedsGenre,
   trackNeedsNameMatch,
   acceptCatalogGenre,
+  acceptSequencedGenre,
   matchPassWidth,
   matchWaitAfterLookup,
   resumeMeasureSettled,
@@ -1688,8 +1689,9 @@ export default function LibraryPage() {
             discogsQuietUntil.current = Math.max(discogsQuietUntil.current, Date.now() + DISCOGS_QUIET_MS);
           }
           const discogsUnavailable = discogsBusy || Date.now() < discogsQuietUntil.current;
+          const sequenced = acceptSequencedGenre(next.fields.genre, decision.catalogSettled === true);
           let later: number | null = null;
-          if (!discogsUnavailable && !transportRetry && !transportGaveUp && trackNeedsGenre(next)) {
+          if (!sequenced && !discogsUnavailable && !transportRetry && !transportGaveUp && trackNeedsGenre(next)) {
             const passes = (blankPasses.current.get(next.id) ?? 0) + 1;
             blankPasses.current.set(next.id, passes);
             later = blankFillDelay(passes);
@@ -1725,7 +1727,7 @@ export default function LibraryPage() {
             next = { ...withCover(next, picture), coverChecked: true };
             rememberArtwork(artworkLookupKey(current.id, next.fields.artist, next.fields.title));
           }
-          if (acceptCatalogGenre(next.fields.genre, discogsUnavailable) && !transportRetry) {
+          if ((acceptCatalogGenre(next.fields.genre, discogsUnavailable) || sequenced) && !transportRetry) {
             const namesDone = !trackNeedsNameMatch(next);
             next = { ...next, genreMatched: true, lookupSettled: namesDone ? true : next.lookupSettled === true };
             genreDone.current.add(next.id);
