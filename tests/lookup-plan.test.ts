@@ -7,10 +7,11 @@ describe('lookup order', () => {
     expect(nextLookupProvider({ asked: ['itunes'], confident: true, specific: true, anyGenre: true, skipDiscogs: false })).toBe('');
   });
 
-  it('keeps looking for a style after a broad genre, then skips Discogs', () => {
+  it('keeps looking for a style after a broad genre, including Discogs', () => {
     expect(nextLookupProvider({ asked: ['itunes'], confident: true, specific: false, anyGenre: true, skipDiscogs: false })).toBe('deezer');
     expect(nextLookupProvider({ asked: ['itunes', 'deezer'], confident: true, specific: false, anyGenre: true, skipDiscogs: false })).toBe('musicbrainz');
-    expect(nextLookupProvider({ asked: ['itunes', 'deezer', 'musicbrainz'], confident: true, specific: false, anyGenre: true, skipDiscogs: false })).toBe('');
+    expect(nextLookupProvider({ asked: ['itunes', 'deezer', 'musicbrainz'], confident: true, specific: false, anyGenre: true, skipDiscogs: false })).toBe('discogs');
+    expect(nextLookupProvider({ asked: ['itunes', 'deezer', 'musicbrainz'], confident: true, specific: false, anyGenre: true, skipDiscogs: true })).toBe('');
   });
 
   it('asks Discogs when the genre is still empty or the name is still unconfirmed', () => {

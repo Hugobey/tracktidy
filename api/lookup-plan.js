@@ -37,19 +37,15 @@ export function describeGenres(tags) {
 
 /**
  * The next provider to ask, or '' when the track is identified.
- * Deezer and MusicBrainz still run when the only genre is broad.
- * Discogs runs when the name is still unconfirmed or no genre was written.
+ * A broad label such as Electro is not a style. Deezer, MusicBrainz, and Discogs still run.
+ * Discogs is skipped only when this pass was told to leave it alone.
  */
 export function nextLookupProvider(state) {
   const asked = new Set(Array.isArray(state.asked) ? state.asked : []);
   if (state.confident && state.specific) return '';
   for (const provider of LOOKUP_PROVIDERS) {
     if (asked.has(provider)) continue;
-    if (provider === 'discogs') {
-      if (state.skipDiscogs) return '';
-      if (state.confident && state.anyGenre) return '';
-      return 'discogs';
-    }
+    if (provider === 'discogs' && state.skipDiscogs) return '';
     return provider;
   }
   return '';
@@ -73,8 +69,13 @@ export function mergeProviderHit(current, hit) {
   };
 }
 
-/** Store a finished lookup that already has a genre. A busy or empty answer must be asked again. */
+/**
+ * Store a finished lookup.
+ * A specific style can be reused. A broad label is stored only after Discogs has answered.
+ * A busy provider, or a style that is still pending, must be asked again.
+ */
 export function cacheableLookup(result) {
-  if (!result || result.lookupFailed || result.discogsBusy) return false;
-  return Boolean(result.specific || result.anyGenre);
+  if (!result || result.lookupFailed || result.discogsBusy || result.stylePending) return false;
+  if (result.specific) return true;
+  return Boolean(result.anyGenre && result.discogsAnswered);
 }

@@ -1,4 +1,5 @@
 import { LOOKUP_CACHE_MS, lookupKey } from '../../api/lookup-plan.js';
+import { genreChoice } from '../constants/genres.ts';
 
 export type TrackLookup = {
   artist: string;
@@ -9,6 +10,8 @@ export type TrackLookup = {
   styles: string[];
   lookupFailed: boolean;
   discogsBusy: boolean;
+  discogsAnswered: boolean;
+  stylePending: boolean;
   providers: string[];
   cache: 'hit' | 'miss';
 };
@@ -22,6 +25,8 @@ const EMPTY: TrackLookup = {
   styles: [],
   lookupFailed: true,
   discogsBusy: false,
+  discogsAnswered: false,
+  stylePending: false,
   providers: [],
   cache: 'miss',
 };
@@ -48,6 +53,8 @@ function asLookup(body: unknown): TrackLookup {
     styles: list('styles'),
     lookupFailed: record.lookupFailed === true,
     discogsBusy: record.discogsBusy === true,
+    discogsAnswered: record.discogsAnswered === true,
+    stylePending: record.stylePending === true,
     providers: list('providers'),
     cache: record.cache === 'hit' ? 'hit' : 'miss',
   };
@@ -70,7 +77,9 @@ export async function lookupTrackMetadata(
   if (pending) return pending;
   const job = requestLookup(name, song, options)
     .then((value) => {
-      if (!value.lookupFailed && !value.discogsBusy && (value.tags.length > 0 || value.styles.length > 0)) {
+      const choice = genreChoice([...value.tags, ...value.styles]);
+      const finished = !value.lookupFailed && !value.discogsBusy && !value.stylePending && (Boolean(choice.specific) || value.discogsAnswered);
+      if (finished && (value.tags.length > 0 || value.styles.length > 0)) {
         cache.set(key, { expires: Date.now() + LOOKUP_CACHE_MS, value });
       }
       return value;

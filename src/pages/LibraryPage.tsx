@@ -1673,8 +1673,8 @@ export default function LibraryPage() {
           current = rowsRef.current.find((row) => row.id === track.id) ?? current;
           const foundGenre = !heard.genreFailed && heard.genre ? heard.genre : '';
           let next = current;
-          // A later pass can still be marked done while the cell is empty. Keep a genre that just arrived.
-          if (foundGenre && trackNeedsGenre(next) && foundGenre !== next.fields.genre) {
+          // A broad label is not written while Discogs or MusicBrainz still owes this track a style.
+          if (foundGenre && decision.stylePending !== true && trackNeedsGenre(next) && foundGenre !== next.fields.genre) {
             const settled = !trackNeedsGenre({
               ...next,
               failed: false,
@@ -1683,22 +1683,24 @@ export default function LibraryPage() {
             });
             next = withGenre(next, foundGenre, settled);
           }
-          // Cloudflare's shared address makes Discogs return 429. That does not clear in a minute.
-          // This row keeps the catalog genre. The tracks after it skip Discogs.
+          // A busy Discogs answer quiets the rest of this pass. This row waits, then asks again.
           if (discogsBusy) {
             discogsQuietUntil.current = Math.max(discogsQuietUntil.current, Date.now() + DISCOGS_QUIET_MS);
           }
           const discogsUnavailable = discogsBusy || Date.now() < discogsQuietUntil.current;
-          const sequenced = acceptSequencedGenre(next.fields.genre, decision.catalogSettled === true);
+          const pendingStyle = decision.stylePending === true;
+          const quietLeft = discogsQuietUntil.current - Date.now();
+          const styleWait = pendingStyle ? (discogsUnavailable ? Math.max(quietLeft, 1000) : 2000) : null;
+          const sequenced = acceptSequencedGenre(next.fields.genre, decision.catalogSettled === true) && !pendingStyle;
           let later: number | null = null;
-          if (!sequenced && !discogsUnavailable && !transportRetry && !transportGaveUp && trackNeedsGenre(next)) {
+          if (!sequenced && !pendingStyle && !discogsUnavailable && !transportRetry && !transportGaveUp && trackNeedsGenre(next)) {
             const passes = (blankPasses.current.get(next.id) ?? 0) + 1;
             blankPasses.current.set(next.id, passes);
             later = blankFillDelay(passes);
-          } else if (!trackNeedsGenre(next) || discogsUnavailable) {
+          } else if (!trackNeedsGenre(next) || discogsUnavailable || pendingStyle) {
             blankPasses.current.delete(next.id);
           }
-          const wait = matchWaitAfterLookup(transportRetry ? retryDelay : null, discogsUnavailable, later);
+          const wait = matchWaitAfterLookup(transportRetry ? retryDelay : null, discogsUnavailable, later, styleWait);
           if (wait !== null) {
             matchNotBefore.current.set(next.id, Date.now() + wait);
             clearPause(next.id, 'lookup');
@@ -1727,7 +1729,7 @@ export default function LibraryPage() {
             next = { ...withCover(next, picture), coverChecked: true };
             rememberArtwork(artworkLookupKey(current.id, next.fields.artist, next.fields.title));
           }
-          if ((acceptCatalogGenre(next.fields.genre, discogsUnavailable) || sequenced) && !transportRetry) {
+          if ((acceptCatalogGenre(next.fields.genre, discogsUnavailable) || sequenced) && !pendingStyle && !transportRetry) {
             const namesDone = !trackNeedsNameMatch(next);
             next = { ...next, genreMatched: true, lookupSettled: namesDone ? true : next.lookupSettled === true };
             genreDone.current.add(next.id);
@@ -2319,7 +2321,7 @@ export default function LibraryPage() {
           discogsEmpty,
         );
         if (matchGen.current !== gen) return;
-        const genreLabel = !heard.genreFailed && heard.genre && heard.genre !== row.fields.genre ? heard.genre : '';
+        const genreLabel = !decision.stylePending && !heard.genreFailed && heard.genre && heard.genre !== row.fields.genre ? heard.genre : '';
         const cover = !discogsFailed && decision.cover ? await usableCover(decision.cover) : '';
         if (!discogsFailed) covers.set(row.id, cover);
         if (genreLabel || !discogsFailed) {
@@ -2331,10 +2333,10 @@ export default function LibraryPage() {
             }),
           );
         }
-        if (!heard.genreFailed) genreReady.add(row.id);
+        if (!heard.genreFailed && !decision.stylePending) genreReady.add(row.id);
         if (decision.lookupFailed) counts.lookupFailed = true;
         if (decision.lookupFailed || decision.albumLookupFailed) albumMissed.add(row.id);
-        if (genreLabel || genreSettled(decision)) genreReady.add(row.id);
+        if (!decision.stylePending && (genreLabel || genreSettled(decision))) genreReady.add(row.id);
         const patch: { artist?: string; title?: string; album?: string; genre?: string } = {};
         if (decision.outcome === 'unsplit') counts.unsplit += 1;
         else if (decision.outcome === 'unchanged') {

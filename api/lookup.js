@@ -125,6 +125,8 @@ function emptyResult() {
     lookupFailed: false,
     discogsBusy: false,
     discogsUsed: false,
+    discogsAnswered: false,
+    stylePending: false,
     providers: [],
     cache: 'miss',
   };
@@ -146,7 +148,7 @@ async function askCatalog(provider, artist, title, fetchImpl) {
 /**
  * iTunes, Deezer, MusicBrainz, then Discogs.
  * A provider is skipped once the name is confirmed and a specific genre is known.
- * Discogs is skipped when a genre of any width is already written.
+ * Electro is not that genre. Discogs still runs, and a busy Discogs or MusicBrainz leaves the style pending.
  */
 export async function handleLookup(artistRaw, titleRaw, options = {}) {
   const artist = String(artistRaw ?? '').trim().slice(0, 200);
@@ -188,6 +190,7 @@ async function runLookup(artist, title, key, skipDiscogs, options) {
   const asked = [];
   let failedProviders = 0;
   let calledProviders = 0;
+  let styleBlocked = false;
 
   while (asked.length < 4) {
     const provider = nextLookupProvider({
@@ -217,6 +220,7 @@ async function runLookup(artist, title, key, skipDiscogs, options) {
         return slot;
       });
       if (result.limited) {
+        styleBlocked = true;
         if (!result.held) {
           await note('limited');
           await gateCall('/hold', { provider: 'musicbrainz', waitMs: 5000 });
@@ -245,11 +249,15 @@ async function runLookup(artist, title, key, skipDiscogs, options) {
           return slot;
         },
       });
-      if (found.deferred) break;
+      if (found.deferred) {
+        styleBlocked = true;
+        break;
+      }
       if (found.called !== false) {
         state = { ...state, discogsUsed: true, providers: [...state.providers, 'discogs'] };
       }
       if (found.status === 429) {
+        styleBlocked = true;
         if (found.held !== true) {
           await note('limited');
           const wait = Number(found.retryAfterMs);
@@ -274,7 +282,8 @@ async function runLookup(artist, title, key, skipDiscogs, options) {
         cover: state.cover || found.body?.cover || '',
         tags: styles,
       });
-      state = { ...state, ...merged, styles, confident: state.confident, discogsUsed: true };
+      styleBlocked = false;
+      state = { ...state, ...merged, styles, confident: state.confident, discogsUsed: true, discogsAnswered: true };
     }
     const genres = describeGenres(state.tags);
     state = { ...state, specific: genres.specific || fileGenre.specific, anyGenre: genres.anyGenre || fileGenre.anyGenre };
@@ -294,17 +303,20 @@ async function runLookup(artist, title, key, skipDiscogs, options) {
     providers: state.providers,
     cache: 'miss',
   };
-  const described = describeGenres([...body.tags, options.genre]);
+  const described = describeGenres(body.tags);
+  const stylePending = !described.specific && !fileGenre.specific && (styleBlocked || (skipDiscogs && !state.discogsAnswered));
   const finished = {
     ...body,
     confident: state.confident,
     specific: described.specific,
     anyGenre: described.anyGenre,
-    discogsBusy: false,
+    discogsAnswered: state.discogsAnswered === true,
+    stylePending,
   };
-  if (!state.discogsBusy && cacheableLookup(finished)) await writeCache(key, { ...body, cache: 'miss' });
-  if (state.discogsBusy && described.anyGenre && state.confident) await writeCache(key, { ...body, discogsBusy: false, cache: 'miss' });
-  const matched = Boolean(state.confident || described.anyGenre);
+  body.stylePending = stylePending;
+  body.discogsAnswered = state.discogsAnswered === true;
+  if (cacheableLookup(finished)) await writeCache(key, { ...body, cache: 'miss' });
+  const matched = !stylePending && (described.specific || (described.anyGenre && state.discogsAnswered));
   if (matched) await note('matches');
   if (matched && !state.discogsUsed) await note('withoutDiscogs');
   await note('durationMs', Date.now() - started);

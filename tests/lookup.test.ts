@@ -41,7 +41,7 @@ describe('sequenced metadata lookup', () => {
     expect(calls.some((url) => url.includes('deezer') || url.includes('musicbrainz') || url.includes('discogs'))).toBe(false);
   });
 
-  it('asks Deezer and MusicBrainz for a style, then keeps Electro without Discogs', async () => {
+  it('asks Discogs for a style when the other providers only have Electro', async () => {
     const calls: string[] = [];
     const fetchImpl = async (url: string | URL | Request) => {
       const href = String(url);
@@ -55,15 +55,54 @@ describe('sequenced metadata lookup', () => {
         return json({ recordings: [{ id: 'rec-1', title: 'One More Time', score: 100, 'artist-credit': [{ name: 'Daft Punk' }], tags: [] }] });
       }
       if (href.includes('musicbrainz.org/ws/2/recording/rec-1')) return json({ tags: [{ name: 'electronic', count: 2 }] });
+      if (href.includes('discogs.com')) {
+        return json({
+          results: [{ title: 'Daft Punk - Discovery', style: ['House'], format: ['Album'], cover_image: 'https://i.discogs.com/cover.jpg' }],
+        });
+      }
       return json({ results: [] }, 500);
     };
     const result = await handleLookup('Daft Punk', 'One More Time', { fetchImpl, token: 'token' });
-    expect(result.body.providers).toEqual(['itunes', 'deezer', 'musicbrainz']);
-    expect(result.body.discogsUsed).toBe(false);
-    expect(calls.some((url) => url.includes('discogs'))).toBe(false);
+    expect(result.body.providers).toEqual(['itunes', 'deezer', 'musicbrainz', 'discogs']);
+    expect(result.body.tags).toContain('House');
+    expect(result.body.stylePending).toBe(false);
     const again = await handleLookup('daft punk', 'one more time', { fetchImpl, token: 'token' });
     expect(again.body.cache).toBe('hit');
+    expect(again.body.tags).toContain('House');
     expect(calls.filter((url) => url.includes('itunes')).length).toBe(1);
+    expect(calls.filter((url) => url.includes('discogs')).length).toBe(1);
+  });
+
+  it('does not keep Electro when MusicBrainz and Discogs are busy', async () => {
+    let discogsCalls = 0;
+    const fetchImpl = async (url: string | URL | Request) => {
+      const href = String(url);
+      if (href.includes('itunes.apple.com')) {
+        return json({
+          resultCount: 1,
+          results: [{ artistName: 'Disclosure', trackName: 'Latch', collectionName: 'Settle', primaryGenreName: 'Electro' }],
+        });
+      }
+      if (href.includes('api.deezer.com/search')) {
+        return json({ data: [{ title: 'Latch', artist: { name: 'Disclosure' }, album: { id: 4, title: 'Settle' } }] });
+      }
+      if (href.includes('api.deezer.com/album/4')) return json({ genres: { data: [{ name: 'Electro' }] } });
+      if (href.includes('musicbrainz.org')) return json({ message: 'slow down' }, 503, { 'retry-after': '1' });
+      if (href.includes('discogs.com')) {
+        discogsCalls += 1;
+        return json({ message: 'busy' }, 429, { 'retry-after': '30' });
+      }
+      return json({}, 404);
+    };
+    const result = await handleLookup('Disclosure', 'Latch', { fetchImpl, token: 'token' });
+    expect(result.body.discogsBusy).toBe(true);
+    expect(result.body.stylePending).toBe(true);
+    expect(result.body.tags).toContain('Electro');
+    expect(discogsCalls).toBe(1);
+    const again = await handleLookup('Disclosure', 'Latch', { fetchImpl, token: 'token' });
+    expect(again.body.cache).toBe('miss');
+    expect(again.body.stylePending).toBe(true);
+    expect(discogsCalls).toBe(1);
   });
 
   it('calls Discogs once when no genre was found, and does not cache a 429', async () => {

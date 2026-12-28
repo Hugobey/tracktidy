@@ -43,14 +43,16 @@ describe('match retry', () => {
     expect(isTonalMiss('Tempo detection took too long and was stopped.')).toBe(false);
   });
 
-  it('keeps a catalog genre when Discogs is busy instead of asking again', () => {
+  it('waits out a busy Discogs pass unless the genre is already specific', () => {
     expect(matchWaitAfterLookup(4000, true, 20000)).toBe(4000);
     expect(matchWaitAfterLookup(null, true, 20000)).toBeNull();
     expect(matchWaitAfterLookup(null, false, 20000)).toBe(20000);
-    expect(acceptCatalogGenre('Electro', true)).toBe(true);
+    expect(acceptCatalogGenre('Electro', true)).toBe(false);
+    expect(acceptCatalogGenre('Pop / Dance', true)).toBe(false);
     expect(acceptCatalogGenre('House', true)).toBe(true);
     expect(acceptCatalogGenre('  ', true)).toBe(false);
     expect(acceptCatalogGenre('Electro', false)).toBe(false);
+    expect(matchWaitAfterLookup(null, true, 20000, 600000)).toBe(600000);
     expect(acceptSequencedGenre('Electro', true)).toBe(true);
     expect(acceptSequencedGenre('House', true)).toBe(true);
     expect(acceptSequencedGenre('Electro', false)).toBe(false);

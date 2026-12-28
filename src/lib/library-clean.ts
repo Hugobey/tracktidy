@@ -572,29 +572,38 @@ export function settleFinishedLookup<
 
 /**
  * Wait before asking this track again.
- * A dropped connection still retries. A Discogs 429 does not: the other catalogs already answered.
+ * A dropped connection still retries.
+ * A broad label waits in styleWait until Discogs or MusicBrainz can be asked.
+ * A Discogs 429 with no style wait does not loop: a specific genre is already final.
  */
 export function matchWaitAfterLookup(
   transportRetry: number | null,
   discogsUnavailable: boolean,
   blankWait: number | null,
+  styleWait: number | null = null,
 ): number | null {
   if (transportRetry !== null) return transportRetry;
+  if (styleWait !== null && styleWait > 0) return styleWait;
   if (discogsUnavailable) return null;
   return blankWait;
 }
 
-/**
- * Close the genre cell when Discogs will not answer and a catalog label is already written.
- * Electro and Pop / Dance count. An empty cell stays open for Retry.
- */
-export function acceptCatalogGenre(genre: string, discogsUnavailable: boolean): boolean {
-  return discogsUnavailable && genre.trim() !== '';
+/** House counts. Electro and Pop / Dance do not. */
+export function genreIsSpecific(genre: string): boolean {
+  return genreChoice([genre]).specific !== '';
 }
 
 /**
- * Close the genre cell when iTunes, Deezer, and MusicBrainz already finished the lookup.
- * A broad label counts. An empty cell stays open. Discogs being busy is a separate case.
+ * Close the genre cell when Discogs is busy and the genre is already specific.
+ * A broad label such as Electro stays open so the row can ask again later.
+ */
+export function acceptCatalogGenre(genre: string, discogsUnavailable: boolean): boolean {
+  return discogsUnavailable && genreIsSpecific(genre);
+}
+
+/**
+ * Close the genre cell when the lookup finished, including a broad label Discogs confirmed.
+ * An empty cell stays open.
  */
 export function acceptSequencedGenre(genre: string, catalogSettled: boolean): boolean {
   return catalogSettled && genre.trim() !== '';

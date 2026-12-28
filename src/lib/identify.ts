@@ -46,6 +46,8 @@ export type NameDecision = ParsedName & {
   discogsBusy?: boolean;
   /** iTunes, Deezer, and MusicBrainz finished with a genre, so the row does not ask again. */
   catalogSettled?: boolean;
+  /** A broad label is not final. Discogs or MusicBrainz still has to answer. */
+  stylePending?: boolean;
 };
 
 export type MatchCounts = {
@@ -750,6 +752,7 @@ export async function resolveDiscogsTrack(
       const hit = await lookupTrackMetadata(artist, title, { skipDiscogs: deps.skipDiscogs === true, genre: input.genre });
       const cover = hit.cover.startsWith('/api/discogs-cover?') ? hit.cover : catalogCoverSrc(hit.cover);
       const missed = hit.lookupFailed && !hit.artist && hit.tags.length === 0 && hit.styles.length === 0 && !hit.album;
+      const choice = genreChoice([...hit.tags, ...hit.styles]);
       const decision = releaseFrom(
         named,
         { styles: hit.styles, album: '', cover: '', lookupFailed: missed, busy: hit.discogsBusy },
@@ -758,11 +761,15 @@ export async function resolveDiscogsTrack(
           title: hit.title,
           album: hit.album,
           cover,
-          tags: hit.tags,
+          tags: hit.stylePending ? [] : hit.tags,
           lookupFailed: false,
         },
       );
-      if (!hit.lookupFailed && !hit.discogsBusy && (hit.tags.length > 0 || hit.styles.length > 0)) {
+      if (hit.stylePending && !genreChoice([decision.genre ?? '']).specific) {
+        const kept = named.genre && genreChoice([named.genre]).specific ? named.genre : undefined;
+        return { ...decision, genre: kept, catalogSettled: false, stylePending: true };
+      }
+      if (!hit.lookupFailed && !hit.discogsBusy && !hit.stylePending && (Boolean(choice.specific) || hit.discogsAnswered)) {
         return { ...decision, catalogSettled: true };
       }
       return decision;
