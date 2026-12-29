@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { handleLookup, lookupGateForTests, resetLookupForTests } from '../api/lookup.js';
+import { MUSICBRAINZ_ATTEMPTS } from '../api/musicbrainz.js';
 import { createMemoryGate } from '../worker/lookup-gate.js';
 
 function json(body: unknown, status = 200, headers: Record<string, string> = {}) {
@@ -231,7 +232,7 @@ describe('sequenced metadata lookup', () => {
     expect(discogsCalls).toBe(2);
   });
 
-  it('keeps going when MusicBrainz is limited and does not call it again', async () => {
+  it('retries a busy MusicBrainz reply, then keeps going without calling it again', async () => {
     let musicbrainzCalls = 0;
     const fetchImpl = async (url: string | URL | Request) => {
       const href = String(url);
@@ -248,14 +249,45 @@ describe('sequenced metadata lookup', () => {
       return json({}, 404);
     };
     const result = await handleLookup('Daft Punk', 'One More Time', { fetchImpl, token: 'token' });
-    expect(musicbrainzCalls).toBe(1);
+    expect(musicbrainzCalls).toBe(MUSICBRAINZ_ATTEMPTS);
     expect(result.body.discogsUsed).toBe(true);
     expect(result.body.tags).toContain('House');
     expect(result.body.discogsBusy).toBe(false);
     const stats = await lookupGateForTests().stats();
     expect(stats.limited).toBe(1);
-    expect(stats.musicbrainzRequests).toBe(1);
+    expect(stats.musicbrainzRequests).toBe(MUSICBRAINZ_ATTEMPTS);
     expect(stats.discogsRequests).toBe(1);
+    await handleLookup('Disclosure', 'Latch', { fetchImpl, token: 'token' });
+    expect(musicbrainzCalls).toBe(MUSICBRAINZ_ATTEMPTS);
+  });
+
+  it('keeps a House genre when the second MusicBrainz try answers', async () => {
+    let musicbrainzCalls = 0;
+    const fetchImpl = async (url: string | URL | Request) => {
+      const href = String(url);
+      if (href.includes('itunes.apple.com')) return itunes('Electro');
+      if (href.includes('api.deezer.com')) return json({ data: [] });
+      if (href.includes('musicbrainz.org')) {
+        musicbrainzCalls += 1;
+        if (musicbrainzCalls === 1) return json({ message: 'slow down' }, 503, { 'retry-after': '1' });
+        return json({
+          recordings: [{
+            id: 'rec-house',
+            title: 'One More Time',
+            'artist-credit': [{ name: 'Daft Punk' }],
+            genres: [{ name: 'house', count: 4 }],
+          }],
+        });
+      }
+      if (href.includes('discogs.com')) return json({ results: [] });
+      return json({}, 404);
+    };
+    const result = await handleLookup('Daft Punk', 'One More Time', { fetchImpl, token: 'token' });
+    expect(musicbrainzCalls).toBe(2);
+    expect(result.body.providers).toContain('musicbrainz');
+    expect(result.body.tags).toContain('house');
+    expect(result.body.stylePending).toBe(false);
+    expect(result.body.discogsUsed).toBe(false);
   });
 
   it('waits for a MusicBrainz slot instead of skipping it and calling Discogs only', async () => {

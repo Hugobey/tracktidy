@@ -3,7 +3,12 @@ import { combineCatalog } from './catalog.js';
 /** MusicBrainz blocks generic clients. The contact URL is required. */
 export const MUSICBRAINZ_USER_AGENT = 'TrackTidy/0.1 ( https://www.track-tidy.com )';
 
+/** A busy reply asks for another try. Three calls stay under a few seconds. */
+export const MUSICBRAINZ_ATTEMPTS = 3;
+
 const MB_MS = 15000;
+const MB_RETRY_MIN_MS = 1000;
+const MB_RETRY_CAP_MS = 5000;
 
 function creditName(recording) {
   const credits = recording && Array.isArray(recording['artist-credit']) ? recording['artist-credit'] : [];
@@ -51,9 +56,36 @@ async function takeSlot(acquire) {
   return { ok: true, held: false };
 }
 
+function retryWaitMs(response) {
+  const header = Number(response?.headers?.get?.('retry-after'));
+  const seconds = Number.isFinite(header) && header > 0 ? header : 1;
+  return Math.min(MB_RETRY_CAP_MS, Math.max(MB_RETRY_MIN_MS, seconds * 1000));
+}
+
+/**
+ * MusicBrainz answers 503 while the service is over its cap and sets Retry-After.
+ * Try again at that pace. A slot that is already held is not retried.
+ */
+async function mbSend(url, fetchImpl, acquire) {
+  for (let attempt = 0; attempt < MUSICBRAINZ_ATTEMPTS; attempt += 1) {
+    const slot = await takeSlot(acquire);
+    if (slot && slot.ok === false) return { limited: true, held: slot.held === true, response: null };
+    let response;
+    try {
+      response = await mbGet(url, fetchImpl);
+    } catch {
+      return { failed: true, response: null };
+    }
+    if (response.status !== 503 && response.status !== 429) return { response };
+    if (attempt === MUSICBRAINZ_ATTEMPTS - 1) return { limited: true, held: false, response };
+    await new Promise((resolve) => setTimeout(resolve, retryWaitMs(response)));
+  }
+  return { limited: true, held: false, response: null };
+}
+
 /**
  * One recording search. A second call loads genres only when the search row has none.
- * `acquire` waits for the shared one-per-second gate. A 503 stops this provider.
+ * `acquire` waits for the shared one-per-second gate. A 503 is tried again, then the provider stops.
  */
 export async function searchMusicBrainz(artist, title, fetchImpl = fetch, acquire = async () => ({ ok: true, waitMs: 0 })) {
   const name = artist.trim();
@@ -61,15 +93,10 @@ export async function searchMusicBrainz(artist, title, fetchImpl = fetch, acquir
   if (!name || !song) return { failed: false, hit: [], limited: false };
   const query = `recording:"${song.replace(/"/g, '')}" AND artist:"${name.replace(/"/g, '')}"`;
   const searchUrl = `https://musicbrainz.org/ws/2/recording?${new URLSearchParams({ query, fmt: 'json', limit: '5' })}`;
-  let response;
-  try {
-    const slot = await takeSlot(acquire);
-    if (slot && slot.ok === false) return { failed: false, hit: [], limited: true, held: slot.held === true };
-    response = await mbGet(searchUrl, fetchImpl);
-  } catch {
-    return { failed: true, hit: [], limited: false };
-  }
-  if (response.status === 503 || response.status === 429) return { failed: false, hit: [], limited: true, held: false };
+  const sent = await mbSend(searchUrl, fetchImpl, acquire);
+  if (sent.limited) return { failed: false, hit: [], limited: true, held: sent.held === true };
+  if (sent.failed || !sent.response) return { failed: true, hit: [], limited: false };
+  const response = sent.response;
   if (!response.ok) return { failed: true, hit: [], limited: false };
   let payload;
   try {
@@ -84,17 +111,15 @@ export async function searchMusicBrainz(artist, title, fetchImpl = fetch, acquir
   let album = releaseTitle(recording);
   if (tags.length === 0) {
     try {
-      const detailSlot = await takeSlot(acquire);
-      if (!detailSlot || detailSlot.ok !== false) {
-        const detail = await mbGet(
-          `https://musicbrainz.org/ws/2/recording/${recording.id}?inc=genres+tags+releases&fmt=json`,
-          fetchImpl,
-        );
-        if (detail.ok) {
-          const body = await detail.json();
-          tags = tagNames(body);
-          album = album || releaseTitle(body);
-        }
+      const detail = await mbSend(
+        `https://musicbrainz.org/ws/2/recording/${recording.id}?inc=genres+tags+releases&fmt=json`,
+        fetchImpl,
+        acquire,
+      );
+      if (detail.response?.ok) {
+        const body = await detail.response.json();
+        tags = tagNames(body);
+        album = album || releaseTitle(body);
       }
     } catch {
       /* The search row still identifies the track. */
