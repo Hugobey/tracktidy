@@ -257,6 +257,27 @@ describe('sequenced metadata lookup', () => {
     expect(stats.musicbrainzRequests).toBe(1);
     expect(stats.discogsRequests).toBe(1);
   });
+
+  it('waits for a MusicBrainz slot instead of skipping it and calling Discogs only', async () => {
+    resetLookupForTests(1100);
+    let musicbrainzCalls = 0;
+    const fetchImpl = async (url: string | URL | Request) => {
+      const href = String(url);
+      if (href.includes('itunes.apple.com') || href.includes('api.deezer.com')) return json({ results: [], data: [] });
+      if (href.includes('musicbrainz.org')) {
+        musicbrainzCalls += 1;
+        return json({ recordings: [] });
+      }
+      if (href.includes('discogs.com')) return json({ results: [] });
+      return json({}, 404);
+    };
+    await Promise.all([
+      handleLookup('Artist A', 'Track One', { fetchImpl, token: 'token' }),
+      handleLookup('Artist B', 'Track Two', { fetchImpl, token: 'token' }),
+      handleLookup('Artist C', 'Track Three', { fetchImpl, token: 'token' }),
+    ]);
+    expect(musicbrainzCalls).toBe(3);
+  });
 });
 
 describe('shared provider gate', () => {

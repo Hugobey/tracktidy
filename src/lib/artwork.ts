@@ -1,5 +1,5 @@
-import { EMPTY_CATALOG, lookupOpenCatalog, type CatalogHit } from './catalog.ts';
-import { lookupDiscogsRelease } from './discogs.ts';
+import { catalogCoverSrc, type CatalogHit } from './catalog.ts';
+import { lookupTrackMetadata } from './track-lookup.ts';
 
 export type ImageMime = 'image/jpeg' | 'image/png';
 
@@ -618,25 +618,22 @@ export async function searchArtwork(query: ArtworkQuery, deps: ArtworkDeps = {})
   return hits;
 }
 
-/** Cover from Discogs. The browser loads the image through TrackTidy, not from MusicBrainz. */
+/** Cover from the sequenced lookup. iTunes, Deezer, and MusicBrainz run before Discogs. */
 export async function searchDiscogsArtwork(query: ArtworkQuery): Promise<ArtworkHit[]> {
   const artist = query.artist.trim();
   const title = query.title.trim();
   if (!artist || !title) {
     throw new ArtworkSearchError('Add an artist and a title, then search again.');
   }
-  const [found, extra] = await Promise.all([
-    lookupDiscogsRelease(artist, title),
-    lookupOpenCatalog(artist, title).catch(() => EMPTY_CATALOG),
-  ]);
-  const cover = found.cover || extra.cover;
+  const found = await lookupTrackMetadata(artist, title);
+  const cover = found.cover.startsWith('/api/discogs-cover?') ? found.cover : catalogCoverSrc(found.cover);
   if (!cover) {
-    if (found.lookupFailed && (extra.lookupFailed || !extra.album)) {
+    if (found.discogsBusy || found.lookupFailed) {
       throw new ArtworkSearchError('Discogs is busy. Wait a moment and try again.');
     }
     return [];
   }
-  const label = found.album || extra.album || title;
+  const label = found.album || title;
   return [
     {
       releaseId: label,

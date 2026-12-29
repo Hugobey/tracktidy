@@ -21,10 +21,10 @@ export function bindLookupGate(gate) {
   boundGate = gate && typeof gate.get === 'function' ? gate : null;
 }
 
-export function resetLookupForTests() {
+export function resetLookupForTests(gapMs = 0) {
   memoryCache.clear();
   inflight.clear();
-  memoryGate = createMemoryGate(0);
+  memoryGate = createMemoryGate(gapMs);
   boundGate = null;
 }
 
@@ -65,6 +65,25 @@ async function acquire(provider) {
   } catch {
     return { ok: true, waitMs: 0, held: false };
   }
+}
+
+/** A short MusicBrainz queue still gets its request. A 503 hold does not wait here. */
+const MUSICBRAINZ_LINE_MS = 8000;
+
+async function musicBrainzSlot() {
+  const deadline = Date.now() + MUSICBRAINZ_LINE_MS;
+  let slot = await acquire('musicbrainz');
+  while (slot && slot.ok === false && slot.held !== true && Number(slot.waitMs) > 0 && Date.now() < deadline) {
+    const pause = Math.min(Number(slot.waitMs), deadline - Date.now());
+    if (pause <= 0) break;
+    await new Promise((resolve) => setTimeout(resolve, pause));
+    slot = await acquire('musicbrainz');
+  }
+  if (!slot || slot.ok !== false) {
+    await note('musicbrainzRequests');
+    await note('requests');
+  }
+  return slot;
 }
 
 function cacheRequest(key) {
@@ -211,14 +230,7 @@ async function runLookup(artist, title, key, skipDiscogs, options) {
       }
       state = { ...state, ...mergeProviderHit(state, hit), providers: [...state.providers, provider] };
     } else if (provider === 'musicbrainz') {
-      const result = await searchMusicBrainz(artist, title, fetchImpl, async () => {
-        const slot = await acquire('musicbrainz');
-        if (!slot || slot.ok !== false) {
-          await note('musicbrainzRequests');
-          await note('requests');
-        }
-        return slot;
-      });
+      const result = await searchMusicBrainz(artist, title, fetchImpl, musicBrainzSlot);
       if (result.limited) {
         styleBlocked = true;
         if (!result.held) {
@@ -301,6 +313,7 @@ async function runLookup(artist, title, key, skipDiscogs, options) {
     discogsBusy: state.discogsBusy,
     discogsUsed: state.discogsUsed,
     providers: state.providers,
+    asked,
     cache: 'miss',
   };
   const described = describeGenres(body.tags);

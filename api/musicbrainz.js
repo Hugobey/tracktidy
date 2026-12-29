@@ -46,9 +46,9 @@ async function mbGet(url, fetchImpl) {
 
 async function takeSlot(acquire) {
   const slot = await acquire();
-  if (slot && slot.ok === false) return false;
+  if (slot && slot.ok === false) return slot;
   if (slot?.waitMs > 0) await new Promise((resolve) => setTimeout(resolve, slot.waitMs));
-  return true;
+  return { ok: true, held: false };
 }
 
 /**
@@ -63,7 +63,8 @@ export async function searchMusicBrainz(artist, title, fetchImpl = fetch, acquir
   const searchUrl = `https://musicbrainz.org/ws/2/recording?${new URLSearchParams({ query, fmt: 'json', limit: '5' })}`;
   let response;
   try {
-    if (!(await takeSlot(acquire))) return { failed: false, hit: [], limited: true, held: true };
+    const slot = await takeSlot(acquire);
+    if (slot && slot.ok === false) return { failed: false, hit: [], limited: true, held: slot.held === true };
     response = await mbGet(searchUrl, fetchImpl);
   } catch {
     return { failed: true, hit: [], limited: false };
@@ -83,7 +84,8 @@ export async function searchMusicBrainz(artist, title, fetchImpl = fetch, acquir
   let album = releaseTitle(recording);
   if (tags.length === 0) {
     try {
-      if (await takeSlot(acquire)) {
+      const detailSlot = await takeSlot(acquire);
+      if (!detailSlot || detailSlot.ok !== false) {
         const detail = await mbGet(
           `https://musicbrainz.org/ws/2/recording/${recording.id}?inc=genres+tags+releases&fmt=json`,
           fetchImpl,

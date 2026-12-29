@@ -933,6 +933,9 @@ export default function LibraryPage() {
       const row = rowsRef.current[index];
       if (!row || row.skeleton || row.failed || artQueued.current.has(row.id)) continue;
       if (!isLibraryRowLocked(index, proRef.current) && trackNeedsNameMatch(row)) continue;
+      // The genre lookup already asks iTunes, Deezer, and MusicBrainz before Discogs, and it stores the cover.
+      // Searching artwork here would call Discogs on its own while that lookup is still open.
+      if (trackNeedsGenre(row)) continue;
       if (workspaceRef.current.trackById(row.id)?.coverRemoved) {
         rememberArtwork(artworkLookupKey(row.id, row.fields.artist, row.fields.title));
         continue;

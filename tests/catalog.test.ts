@@ -267,23 +267,32 @@ describe('open catalogs', () => {
 
   it('uses a catalog cover when Discogs has none', async () => {
     const previous = globalThis.fetch;
+    const urls: string[] = [];
     globalThis.fetch = async (input) => {
       const url = String(input);
-      if (url.includes('/api/discogs-genre')) return jsonResponse({ styles: [], album: '', cover: '' });
-      if (url.includes('/api/catalog')) {
+      urls.push(url);
+      if (url.includes('/api/lookup')) {
         return jsonResponse({
           artist: 'Chiodan',
           title: 'Persoana',
           album: 'Persoana',
           cover: 'https://cdn-images.dzcdn.net/images/cover/persoana.jpg',
           tags: ['house'],
+          styles: [],
           lookupFailed: false,
+          discogsBusy: false,
+          discogsAnswered: true,
+          stylePending: false,
+          providers: ['deezer'],
+          cache: 'miss',
         });
       }
       return jsonResponse({}, 404);
     };
     try {
       const hits = await searchDiscogsArtwork({ artist: 'Chiodan', title: 'Persoana', album: '', remix: '' });
+      expect(urls.some((url) => url.includes('/api/discogs-genre'))).toBe(false);
+      expect(urls.some((url) => url.includes('/api/lookup'))).toBe(true);
       expect(hits).toHaveLength(1);
       expect(hits[0]?.imageUrl).toContain('/api/discogs-cover?src=');
       expect(decodeURIComponent(hits[0]?.imageUrl ?? '')).toContain('cdn-images.dzcdn.net');
