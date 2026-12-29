@@ -74,11 +74,14 @@ export async function decodeAudio(buffer: ArrayBuffer): Promise<AudioBuffer> {
 /** Decode without a live audio device. Used for crate waveforms. Some files never settle, so this gives up. */
 export async function readWaveAudio(bytes: ArrayBuffer): Promise<AudioBuffer | null> {
   const copy = bytes.slice(0);
+  const context = new OfflineAudioContext(1, 44100, 44100);
   try {
-    const context = new OfflineAudioContext(1, 44100, 44100);
     return await withTimeout(context.decodeAudioData(copy), 8000, 'The waveform was not ready.');
   } catch {
     return null;
+  } finally {
+    const closable = context as OfflineAudioContext & { close?: () => Promise<void> };
+    if (closable.state !== 'closed' && closable.close) void closable.close().catch(() => undefined);
   }
 }
 
