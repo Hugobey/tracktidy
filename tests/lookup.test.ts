@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { handleLookup, lookupGateForTests, resetLookupForTests } from '../api/lookup.js';
-import { MUSICBRAINZ_ATTEMPTS } from '../api/musicbrainz.js';
+import { MUSICBRAINZ_ATTEMPTS, MUSICBRAINZ_QUIET_MS } from '../api/musicbrainz.js';
 import { createMemoryGate } from '../worker/lookup-gate.js';
 
 function json(body: unknown, status = 200, headers: Record<string, string> = {}) {
@@ -249,6 +249,7 @@ describe('sequenced metadata lookup', () => {
       return json({}, 404);
     };
     const result = await handleLookup('Daft Punk', 'One More Time', { fetchImpl, token: 'token' });
+    expect(MUSICBRAINZ_QUIET_MS).toBe(120_000);
     expect(musicbrainzCalls).toBe(MUSICBRAINZ_ATTEMPTS);
     expect(result.body.discogsUsed).toBe(true);
     expect(result.body.tags).toContain('House');

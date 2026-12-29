@@ -6,6 +6,12 @@ export const MUSICBRAINZ_USER_AGENT = 'TrackTidy/0.1 ( https://www.track-tidy.co
 /** A busy reply asks for another try. Three calls stay under a few seconds. */
 export const MUSICBRAINZ_ATTEMPTS = 3;
 
+/**
+ * After those tries are still busy, leave MusicBrainz alone.
+ * The website asks the same lookup again, and another call would only get another busy reply.
+ */
+export const MUSICBRAINZ_QUIET_MS = 120_000;
+
 const MB_MS = 15000;
 const MB_RETRY_MIN_MS = 1000;
 const MB_RETRY_CAP_MS = 5000;

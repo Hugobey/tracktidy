@@ -8,7 +8,7 @@ import {
   mergeProviderHit,
   nextLookupProvider,
 } from './lookup-plan.js';
-import { searchMusicBrainz } from './musicbrainz.js';
+import { MUSICBRAINZ_QUIET_MS, searchMusicBrainz } from './musicbrainz.js';
 import { createMemoryGate } from '../worker/lookup-gate.js';
 
 const memoryCache = new Map();
@@ -235,7 +235,7 @@ async function runLookup(artist, title, key, skipDiscogs, options) {
         styleBlocked = true;
         if (!result.held) {
           await note('limited');
-          await gateCall('/hold', { provider: 'musicbrainz', waitMs: 5000 });
+          await gateCall('/hold', { provider: 'musicbrainz', waitMs: MUSICBRAINZ_QUIET_MS });
         }
         continue;
       }
