@@ -121,6 +121,16 @@ export class LookupGate {
       await this.ctx.storage.put('gate', this.memory);
       return Response.json({ ok: true });
     }
+    // The page read stays here. The free Worker has 10ms of CPU, and the browser check is a hash loop on one connection.
+    if (url.pathname.endsWith('/read')) {
+      try {
+        const { readMusicBrainzSite } = await import('../api/musicbrainz-web.js');
+        const result = await readMusicBrainzSite(body.artist, body.title, body.album);
+        return Response.json(result);
+      } catch {
+        return Response.json({ failed: true, hit: [], limited: false });
+      }
+    }
     return new Response(null, { status: 404 });
   }
 }

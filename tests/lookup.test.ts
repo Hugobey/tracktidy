@@ -1,10 +1,16 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { handleLookup, lookupGateForTests, resetLookupForTests } from '../api/lookup.js';
 import { MUSICBRAINZ_ATTEMPTS, MUSICBRAINZ_QUIET_MS } from '../api/musicbrainz.js';
+import { parseRecordingGenres, pickRecording, pickReleasePath, solveBrowserCheck } from '../api/musicbrainz-web.js';
+import { createHash } from 'node:crypto';
 import { createMemoryGate } from '../worker/lookup-gate.js';
 
 function json(body: unknown, status = 200, headers: Record<string, string> = {}) {
   return new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json', ...headers } });
+}
+
+function html(body: string, status = 200) {
+  return new Response(body, { status, headers: { 'content-type': 'text/html; charset=utf-8' } });
 }
 
 function itunes(genre: string, title = 'One More Time', album = 'Discovery') {
@@ -52,7 +58,7 @@ describe('sequenced metadata lookup', () => {
         return json({ data: [{ title: 'One More Time', artist: { name: 'Daft Punk' }, album: { id: 9, title: 'Discovery' } }] });
       }
       if (href.includes('api.deezer.com/album/9')) return json({ genres: { data: [{ name: 'Electro' }] } });
-      if (href.includes('musicbrainz.org/ws/2/recording?')) {
+      if (href.includes('musicbrainz.org/search') || href.includes('musicbrainz.org/ws/2/recording?')) {
         return json({ recordings: [{ id: 'rec-1', title: 'One More Time', score: 100, 'artist-credit': [{ name: 'Daft Punk' }], tags: [] }] });
       }
       if (href.includes('musicbrainz.org/ws/2/recording/rec-1')) return json({ tags: [{ name: 'electronic', count: 2 }] });
@@ -310,6 +316,66 @@ describe('sequenced metadata lookup', () => {
       handleLookup('Artist C', 'Track Three', { fetchImpl, token: 'token' }),
     ]);
     expect(musicbrainzCalls).toBe(3);
+  });
+
+  it('reads the genre from the MusicBrainz page that matches the artist', async () => {
+    const calls: string[] = [];
+    const fetchImpl = async (url: string | URL | Request) => {
+      const href = String(url);
+      calls.push(href);
+      if (href.includes('itunes.apple.com')) {
+        return json({
+          resultCount: 1,
+          results: [{ artistName: 'Disclosure', trackName: 'Latch', collectionName: 'Settle', primaryGenreName: 'Electro' }],
+        });
+      }
+      if (href.includes('api.deezer.com')) return json({ data: [] });
+      if (href.includes('musicbrainz.org/search')) {
+        return html(`<table><tr data-score="100"><td><a href="/recording/22222222-2222-2222-2222-222222222222"><bdi>Latch (Disclosure)</bdi></a></td><td>1:00</td><td><a href="/artist/33333333-3333-3333-3333-333333333333">Twinkle Twinkle Little Rock Star</a></td></tr><tr data-score="80"><td><a href="/recording/11111111-1111-1111-1111-111111111111"><bdi>Latch</bdi></a></td><td>4:16</td><td><a href="/artist/44444444-4444-4444-4444-444444444444">Disclosure</a></td><td></td><td><a href="/release/55555555-5555-5555-5555-555555555555"><bdi>Settle</bdi></a></td></tr></table>`);
+      }
+      if (href.includes('/recording/11111111-1111-1111-1111-111111111111')) {
+        return html('<div class="genre-list"><a href="/genre/house"><bdi>house</bdi></a></div>');
+      }
+      if (href.includes('discogs.com')) return json({ results: [{ title: 'Disclosure - Settle', style: ['UK Garage'], format: ['Album'] }] });
+      return json({}, 404);
+    };
+    const result = await handleLookup('Disclosure', 'Latch', { fetchImpl, token: 'token' });
+    expect(result.body.providers).toContain('musicbrainz');
+    expect(result.body.providers).not.toContain('discogs');
+    expect(result.body.tags).toContain('house');
+    expect(result.body.stylePending).toBe(false);
+    expect(result.body.discogsUsed).toBe(false);
+    expect(calls.some((url) => url.includes('/recording/22222222-2222-2222-2222-222222222222'))).toBe(false);
+    expect(calls.some((url) => url.includes('release:"Settle"') || url.includes('release%3A%22Settle%22'))).toBe(true);
+  });
+});
+
+describe('MusicBrainz page', () => {
+  it('prefers the artist and album over a higher displayed score', () => {
+    const chosen = pickRecording([
+      { id: 'cover', title: 'Latch (Disclosure)', artists: ['Twinkle Twinkle Little Rock Star'], score: 100, comment: '', album: 'Lullabies' },
+      { id: 'live', title: 'Latch', artists: ['Disclosure'], score: 90, comment: 'live at the Roundhouse', album: 'Festival' },
+      { id: 'studio', title: 'Latch', artists: ['Disclosure', 'Sam Smith'], score: 70, comment: '', album: 'Settle (Special Edition)' },
+    ], 'Disclosure', 'Latch', 'Settle');
+    expect(chosen?.id).toBe('studio');
+  });
+
+  it('follows the release that matches the album when the recording has no genre', () => {
+    const page = '<td><a href="/release/c207c22b-c89a-409c-ab31-99b4913d92f3"><bdi>Settle (Special Edition)</bdi></a></td><td><a href="/release/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"><bdi>Now 100</bdi></a></td>';
+    expect(pickReleasePath(page, 'Settle')).toBe('/release/c207c22b-c89a-409c-ab31-99b4913d92f3');
+  });
+
+  it('reads genre names and ignores an empty list', () => {
+    expect(parseRecordingGenres('<div class="genre-list"><p><a href="/tag/electronic">electronic</a>, <a href="/tag/house">house</a></p></div>')).toEqual(['electronic', 'house']);
+    expect(parseRecordingGenres('<div class="genre-list"><a href="/genre/house"><bdi>house</bdi></a><a href="/genre/uk-garage"><bdi>uk garage</bdi></a></div>')).toEqual(['house', 'uk garage']);
+    expect(parseRecordingGenres('<div class="genre-list"><p>(none)</p></div>')).toEqual([]);
+  });
+
+  it('solves the browser check', () => {
+    const nonce = solveBrowserCheck('abc', 1);
+    expect(nonce).not.toBe('');
+    expect(createHash('sha256').update(`abc${nonce}`).digest('hex').startsWith('0')).toBe(true);
+    expect(solveBrowserCheck('abc', 6)).toBe('');
   });
 });
 

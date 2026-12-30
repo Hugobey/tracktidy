@@ -1,7 +1,14 @@
 import { combineCatalog } from './catalog.js';
+import {
+  MUSICBRAINZ_USER_AGENT,
+  luceneQuery,
+  parseRecordingGenres,
+  parseSearchRows,
+  pickRecording,
+  readMusicBrainzSite,
+} from './musicbrainz-web.js';
 
-/** MusicBrainz blocks generic clients. The contact URL is required. */
-export const MUSICBRAINZ_USER_AGENT = 'TrackTidy/0.1 ( https://www.track-tidy.com )';
+export { MUSICBRAINZ_USER_AGENT };
 
 /** A busy reply asks for another try. Three calls stay under a few seconds. */
 export const MUSICBRAINZ_ATTEMPTS = 3;
@@ -89,60 +96,129 @@ async function mbSend(url, fetchImpl, acquire) {
   return { limited: true, held: false, response: null };
 }
 
-/**
- * One recording search. A second call loads genres only when the search row has none.
- * `acquire` waits for the shared one-per-second gate. A 503 is tried again, then the provider stops.
- */
-export async function searchMusicBrainz(artist, title, fetchImpl = fetch, acquire = async () => ({ ok: true, waitMs: 0 })) {
-  const name = artist.trim();
-  const song = title.trim();
-  if (!name || !song) return { failed: false, hit: [], limited: false };
-  const query = `recording:"${song.replace(/"/g, '')}" AND artist:"${name.replace(/"/g, '')}"`;
-  const searchUrl = `https://musicbrainz.org/ws/2/recording?${new URLSearchParams({ query, fmt: 'json', limit: '5' })}`;
-  const sent = await mbSend(searchUrl, fetchImpl, acquire);
-  if (sent.limited) return { failed: false, hit: [], limited: true, held: sent.held === true };
-  if (sent.failed || !sent.response) return { failed: true, hit: [], limited: false };
-  const response = sent.response;
-  if (!response.ok) return { failed: true, hit: [], limited: false };
-  let payload;
-  try {
-    payload = await response.json();
-  } catch {
-    return { failed: true, hit: [], limited: false };
-  }
-  const recordings = Array.isArray(payload?.recordings) ? payload.recordings : [];
-  const recording = recordings.find((row) => row && typeof row.id === 'string' && creditName(row) && row.title);
-  if (!recording) return { failed: false, hit: [], limited: false };
-  let tags = tagNames(recording);
-  let album = releaseTitle(recording);
-  if (tags.length === 0) {
-    try {
-      const detail = await mbSend(
-        `https://musicbrainz.org/ws/2/recording/${recording.id}?inc=genres+tags+releases&fmt=json`,
-        fetchImpl,
-        acquire,
-      );
-      if (detail.response?.ok) {
-        const body = await detail.response.json();
-        tags = tagNames(body);
-        album = album || releaseTitle(body);
-      }
-    } catch {
-      /* The search row still identifies the track. */
-    }
-  }
-  const hit = {
-    artist: creditName(recording),
-    title: String(recording.title ?? '').trim(),
-    album,
-    cover: '',
-    tags,
-  };
-  const combined = combineCatalog(name, song, [hit]);
+function finishHit(artist, title, result) {
+  if (!result || result.limited) return { failed: false, hit: [], limited: true, held: result?.held === true };
+  if (result.failed) return { failed: true, hit: [], limited: false };
+  const hit = result.hit?.[0];
+  if (!hit?.artist || !hit?.title) return { failed: false, hit: [], limited: false };
+  const combined = combineCatalog(artist, title, [hit]);
   if (!combined.artist || !combined.title) return { failed: false, hit: [], limited: false };
   return {
     failed: false,
-    hit: [{ ...hit, artist: combined.artist, title: combined.title, album: combined.album || hit.album, tags: combined.tags.length ? combined.tags : hit.tags }],
+    hit: [{
+      ...hit,
+      artist: combined.artist,
+      title: combined.title,
+      album: combined.album || hit.album || '',
+      tags: combined.tags.length ? combined.tags : hit.tags || [],
+    }],
     limited: false,
   };
+}
+
+async function readPayload(response) {
+  const text = await response.text();
+  const type = String(response.headers?.get?.('content-type') ?? '');
+  const trimmed = text.trim();
+  if (type.includes('json') || trimmed.startsWith('{') || trimmed.startsWith('[')) {
+    try {
+      return { json: JSON.parse(text), text };
+    } catch {
+      return { json: null, text };
+    }
+  }
+  return { json: null, text };
+}
+
+/** Mocked tests still return the old JSON shape. A real page is HTML. */
+async function searchWithFetch(name, song, album, fetchImpl, acquire) {
+  const searchUrl = `https://musicbrainz.org/search?${new URLSearchParams({
+    query: luceneQuery(name, song, album),
+    type: 'recording',
+    method: 'advanced',
+    limit: '8',
+  })}`;
+  const sent = await mbSend(searchUrl, fetchImpl, acquire);
+  if (sent.limited) return { failed: false, hit: [], limited: true, held: sent.held === true };
+  if (sent.failed || !sent.response) return { failed: true, hit: [], limited: false };
+  if (!sent.response.ok) return { failed: true, hit: [], limited: false };
+  let payload;
+  try {
+    payload = await readPayload(sent.response);
+  } catch {
+    return { failed: true, hit: [], limited: false };
+  }
+  if (payload.json) {
+    const recordings = Array.isArray(payload.json.recordings) ? payload.json.recordings : [];
+    const recording = recordings.find((row) => row && typeof row.id === 'string' && creditName(row) && row.title);
+    if (!recording) return { failed: false, hit: [], limited: false };
+    let tags = tagNames(recording);
+    let release = releaseTitle(recording);
+    if (tags.length === 0) {
+      try {
+        const detail = await mbSend(
+          `https://musicbrainz.org/ws/2/recording/${recording.id}?inc=genres+tags+releases&fmt=json`,
+          fetchImpl,
+          acquire,
+        );
+        if (detail.response?.ok) {
+          const body = await readPayload(detail.response);
+          if (body.json) {
+            tags = tagNames(body.json);
+            release = release || releaseTitle(body.json);
+          }
+        }
+      } catch {
+        /* The search row still identifies the track. */
+      }
+    }
+    return finishHit(name, song, {
+      failed: false,
+      hit: [{ artist: creditName(recording), title: String(recording.title ?? '').trim(), album: release, cover: '', tags }],
+      limited: false,
+    });
+  }
+  const row = pickRecording(parseSearchRows(payload.text), name, song, album);
+  if (!row) return { failed: false, hit: [], limited: false };
+  let tags = [];
+  try {
+    const detail = await mbSend(`https://musicbrainz.org/recording/${row.id}`, fetchImpl, acquire);
+    if (detail.limited) return { failed: false, hit: [], limited: true, held: detail.held === true };
+    if (detail.response?.ok) {
+      const page = await readPayload(detail.response);
+      tags = page.json ? tagNames(page.json) : parseRecordingGenres(page.text);
+    }
+  } catch {
+    /* The search row still identifies the track. */
+  }
+  return finishHit(name, song, {
+    failed: false,
+    hit: [{ artist: row.artists[0] || name, title: row.title, album: row.album || '', cover: '', tags }],
+    limited: false,
+  });
+}
+
+/**
+ * One website search, then the recording page.
+ * The live call keeps a single connection because the browser check rejects a new one.
+ * A mock fetch still accepts the old JSON body. A busy reply is not retried forever.
+ */
+export async function searchMusicBrainz(artist, title, fetchImpl = fetch, acquire = async () => ({ ok: true, waitMs: 0 }), options = {}) {
+  const name = String(artist ?? '').trim();
+  const song = String(title ?? '').trim();
+  const album = String(options.album ?? '').trim();
+  if (!name || !song) return { failed: false, hit: [], limited: false };
+  if (typeof options.site === 'function' || fetchImpl === fetch) {
+    const slot = await takeSlot(acquire);
+    if (slot && slot.ok === false) return { failed: false, hit: [], limited: true, held: slot.held === true };
+    try {
+      const result = typeof options.site === 'function'
+        ? await options.site(name, song, album)
+        : await readMusicBrainzSite(name, song, album);
+      return finishHit(name, song, result);
+    } catch {
+      return { failed: true, hit: [], limited: false };
+    }
+  }
+  return searchWithFetch(name, song, album, fetchImpl, acquire);
 }

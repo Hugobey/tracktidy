@@ -230,7 +230,18 @@ async function runLookup(artist, title, key, skipDiscogs, options) {
       }
       state = { ...state, ...mergeProviderHit(state, hit), providers: [...state.providers, provider] };
     } else if (provider === 'musicbrainz') {
-      const result = await searchMusicBrainz(artist, title, fetchImpl, musicBrainzSlot);
+      const result = await searchMusicBrainz(state.artist || artist, state.title || title, fetchImpl, musicBrainzSlot, {
+        album: state.album || '',
+        site: boundGate && !options.fetchImpl
+          ? async (name, song, album) => {
+            try {
+              return await gateCall('/read', { artist: name, title: song, album });
+            } catch {
+              return { failed: true, hit: [], limited: false };
+            }
+          }
+          : null,
+      });
       if (result.limited) {
         styleBlocked = true;
         if (!result.held) {
