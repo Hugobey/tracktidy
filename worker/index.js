@@ -5,6 +5,7 @@ import discogsCover from '../api/discogs-cover.js';
 import discogsGenre from '../api/discogs-genre.js';
 import lookup, { bindLookupGate, lookupStatsHandler } from '../api/lookup.js';
 import posthogConfig from '../api/posthog-config.js';
+import { proxyAudioGenre } from './audio-listener.js';
 
 export { LookupGate } from './lookup-gate.js';
 
@@ -27,6 +28,8 @@ function applySecrets(env) {
   if (typeof env.VITE_POSTHOG_HOST === 'string') process.env.VITE_POSTHOG_HOST = env.VITE_POSTHOG_HOST;
   if (typeof env.DISCOGS_RELAY_URL === 'string') process.env.DISCOGS_RELAY_URL = env.DISCOGS_RELAY_URL;
   if (typeof env.DISCOGS_RELAY_SECRET === 'string') process.env.DISCOGS_RELAY_SECRET = env.DISCOGS_RELAY_SECRET;
+  if (typeof env.AUDIO_LISTENER_URL === 'string') process.env.AUDIO_LISTENER_URL = env.AUDIO_LISTENER_URL;
+  if (typeof env.AUDIO_LISTENER_SECRET === 'string') process.env.AUDIO_LISTENER_SECRET = env.AUDIO_LISTENER_SECRET;
   bindLookupGate(env.LOOKUP_GATE);
 }
 
@@ -80,6 +83,7 @@ export async function handleApi(request, env = {}) {
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
+    if (url.pathname === '/api/audio-genre') return proxyAudioGenre(request, env);
     if (url.pathname === '/api' || url.pathname.startsWith('/api/')) return handleApi(request, env);
     if (env && env.ASSETS) return env.ASSETS.fetch(request);
     return new Response(null, { status: 404 });

@@ -43,6 +43,7 @@ import {
   trackNeedsNameMatch,
   acceptCatalogGenre,
   acceptSequencedGenre,
+  genreIsSpecific,
   matchPassWidth,
   matchWaitAfterLookup,
   resumeMeasureSettled,
@@ -74,7 +75,7 @@ import { takeEditorFields } from '../lib/library-link.ts';
 import { loadCrate, packCrate, saveCrate, sealCrate, unpackCrate, unsealRows, withoutSealedRows } from '../lib/library-store.ts';
 import { useWorkspace } from '../context/WorkspaceContext.tsx';
 import { fitArtwork, loadArtwork, searchDiscogsArtwork } from '../lib/artwork.ts';
-import { resolveRowGenre } from '../lib/audio-genre.ts';
+import { clipForListener, HEAR_AGAIN_MS, resolveRowGenre, shouldHearTrack } from '../lib/audio-genre.ts';
 import { DISCOGS_QUIET_MS } from '../lib/discogs.ts';
 import { matchSummary, resolveDiscogsTrack, type MatchCounts, type NameDecision } from '../lib/identify.ts';
 import { stopPreview } from '../lib/preview-audio.ts';
@@ -247,13 +248,16 @@ function genreSettled(decision: Pick<NameDecision, 'genre' | 'lookupFailed' | 'a
   return Boolean(decision.genre) || (!decision.lookupFailed && decision.albumLookupFailed !== true && decision.genreLookupFailed !== true);
 }
 
-/** The audio model only hears a track Discogs answered with an empty style list. */
-async function bytesForGenreModel(row: LibraryTrack, discogsEmpty: boolean, discogsFailed: boolean): Promise<ArrayBuffer | null> {
-  if (!import.meta.env.DEV || !discogsEmpty || discogsFailed) return null;
+/** The middle of the file, sent only when the listener should run for this pass. */
+async function bytesForGenreModel(row: LibraryTrack, hear: boolean): Promise<ArrayBuffer | null> {
+  if (!hear) return null;
   const file = trackAudio(row);
   if (!file) return null;
   try {
-    return await file.arrayBuffer();
+    const clip = clipForListener(new Uint8Array(await file.arrayBuffer()));
+    const copy = new Uint8Array(clip.byteLength);
+    copy.set(clip);
+    return copy.buffer;
   } catch {
     return null;
   }
@@ -453,6 +457,8 @@ export default function LibraryPage() {
   const genreDone = useRef(new Set<string>());
   /** Discogs failed. Kept out of the queue until the backoff timer fires. */
   const genreCooling = useRef(new Set<string>());
+  /** Next time this row may be sent to the listener. */
+  const hearAfter = useRef(new Map<string, number>());
   const genreHold = useRef(0);
   /** After a Discogs 429, later tracks in this crate use the other catalogs. */
   const discogsQuietUntil = useRef(0);
@@ -1056,12 +1062,21 @@ export default function LibraryPage() {
     offlineHeld.current.delete(id);
     genreDone.current.delete(id);
     genreCooling.current.delete(id);
+    hearAfter.current.delete(id);
     albumAsked.current.delete(id);
     failedWaves.current.delete(id);
     stops.current.delete(id);
     measuringIds.current.delete(id);
     if (activeMatch.current === id) activeMatch.current = null;
     if (activeMeasure.current === id) activeMeasure.current = null;
+  }
+
+  /** One clip per minute while the catalogs have no specific genre. */
+  function takeHear(id: string, genre: string, discogsEmpty: boolean, discogsFailed: boolean): boolean {
+    const nextHearAt = hearAfter.current.get(id) ?? 0;
+    if (!shouldHearTrack(genre, discogsEmpty, discogsFailed, nextHearAt, Date.now())) return false;
+    hearAfter.current.set(id, Date.now() + HEAR_AGAIN_MS);
+    return true;
   }
 
   /** Drop the automatic waits for one row so Retry starts clean. The File stays. */
@@ -1077,6 +1092,7 @@ export default function LibraryPage() {
     offlineHeld.current.delete(id);
     genreDone.current.delete(id);
     genreCooling.current.delete(id);
+    hearAfter.current.delete(id);
     albumAsked.current.delete(id);
     failedWaves.current.delete(id);
     stops.current.delete(id);
@@ -1660,9 +1676,10 @@ export default function LibraryPage() {
           const transportRetry = retryDelay !== null;
           const transportGaveUp = transportFailed && retryDelay === null;
           const discogsEmpty = decision.discogsEmpty === true;
+          const hear = needsGenre && takeHear(current.id, decision.genre ?? '', discogsEmpty, discogsFailed);
           const heard = needsGenre
             ? await resolveRowGenre(
-                await bytesForGenreModel(current, discogsEmpty, discogsFailed),
+                await bytesForGenreModel(current, hear),
                 decision.genre ?? '',
                 discogsFailed,
                 undefined,
@@ -1675,9 +1692,11 @@ export default function LibraryPage() {
           }
           current = rowsRef.current.find((row) => row.id === track.id) ?? current;
           const foundGenre = !heard.genreFailed && heard.genre ? heard.genre : '';
+          const heardSpecific = genreIsSpecific(foundGenre);
           let next = current;
-          // A broad label is not written while Discogs or MusicBrainz still owes this track a style.
-          if (foundGenre && decision.stylePending !== true && trackNeedsGenre(next) && foundGenre !== next.fields.genre) {
+          // A broad label is not written while a catalog still owes this track a style.
+          // A specific style from the listener closes the cell.
+          if (foundGenre && (decision.stylePending !== true || heardSpecific) && trackNeedsGenre(next) && foundGenre !== next.fields.genre) {
             const settled = !trackNeedsGenre({
               ...next,
               failed: false,
@@ -1691,7 +1710,7 @@ export default function LibraryPage() {
             discogsQuietUntil.current = Math.max(discogsQuietUntil.current, Date.now() + DISCOGS_QUIET_MS);
           }
           const discogsUnavailable = discogsBusy || Date.now() < discogsQuietUntil.current;
-          const pendingStyle = decision.stylePending === true;
+          const pendingStyle = decision.stylePending === true && !heardSpecific;
           const quietLeft = discogsQuietUntil.current - Date.now();
           const styleWait = pendingStyle ? (discogsUnavailable ? Math.max(quietLeft, 1000) : 2000) : null;
           const sequenced = acceptSequencedGenre(next.fields.genre, decision.catalogSettled === true) && !pendingStyle;
@@ -2316,15 +2335,17 @@ export default function LibraryPage() {
         }
         const discogsFailed = Boolean(decision.lookupFailed || decision.genreLookupFailed);
         const discogsEmpty = decision.discogsEmpty === true;
+        const hear = takeHear(row.id, decision.genre ?? '', discogsEmpty, discogsFailed);
         const heard = await resolveRowGenre(
-          await bytesForGenreModel(row, discogsEmpty, discogsFailed),
+          await bytesForGenreModel(row, hear),
           decision.genre ?? '',
           discogsFailed,
           undefined,
           discogsEmpty,
         );
         if (matchGen.current !== gen) return;
-        const genreLabel = !decision.stylePending && !heard.genreFailed && heard.genre && heard.genre !== row.fields.genre ? heard.genre : '';
+        const heardSpecific = genreIsSpecific(!heard.genreFailed ? heard.genre : '');
+        const genreLabel = (!decision.stylePending || heardSpecific) && !heard.genreFailed && heard.genre && heard.genre !== row.fields.genre ? heard.genre : '';
         const cover = !discogsFailed && decision.cover ? await usableCover(decision.cover) : '';
         if (!discogsFailed) covers.set(row.id, cover);
         if (genreLabel || !discogsFailed) {
@@ -2336,10 +2357,10 @@ export default function LibraryPage() {
             }),
           );
         }
-        if (!heard.genreFailed && !decision.stylePending) genreReady.add(row.id);
+        if ((!heard.genreFailed && !decision.stylePending) || heardSpecific) genreReady.add(row.id);
         if (decision.lookupFailed) counts.lookupFailed = true;
         if (decision.lookupFailed || decision.albumLookupFailed) albumMissed.add(row.id);
-        if (!decision.stylePending && (genreLabel || genreSettled(decision))) genreReady.add(row.id);
+        if ((!decision.stylePending || heardSpecific) && (genreLabel || heardSpecific || genreSettled(decision))) genreReady.add(row.id);
         const patch: { artist?: string; title?: string; album?: string; genre?: string } = {};
         if (decision.outcome === 'unsplit') counts.unsplit += 1;
         else if (decision.outcome === 'unchanged') {

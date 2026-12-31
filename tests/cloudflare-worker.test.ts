@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { handleApi } from '../worker/index.js';
+import worker, { handleApi } from '../worker/index.js';
 
 describe('Cloudflare API worker', () => {
   it('keeps a missing Discogs token from calling Discogs', async () => {
@@ -52,6 +52,12 @@ describe('Cloudflare API worker', () => {
       if (previousHost === undefined) delete process.env.VITE_POSTHOG_HOST;
       else process.env.VITE_POSTHOG_HOST = previousHost;
     }
+  });
+
+  it('answers the listener route without loading a model', async () => {
+    const response = await worker.fetch(new Request('https://tracktidy.test/api/audio-genre', { method: 'POST', body: 'clip' }), {});
+    expect(response.status).toBe(503);
+    expect(await response.json()).toEqual({ labels: [], error: 'unavailable' });
   });
 
   it('does not publish the local checkout route', async () => {

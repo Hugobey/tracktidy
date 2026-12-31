@@ -36,11 +36,24 @@ genre_model = TensorflowPredict2D(
 )
 
 
+def focus(audio):
+    """The middle 45 seconds. A full track makes the listener too slow to answer."""
+    window = 45 * 16000
+    if len(audio) <= window:
+        return audio
+    start = (len(audio) - window) // 2
+    return audio[start:start + window]
+
+
 def classify(path: str) -> dict:
     audio = MonoLoader(filename=path, sampleRate=16000, resampleQuality=4)()
     if audio is None or len(audio) < 16000:
         return {"labels": []}
-    predictions = np.asarray(genre_model(embedding_model(audio)), dtype=np.float32)
+    audio = focus(audio)
+    embeddings = embedding_model(audio)
+    if embeddings is None or len(embeddings) == 0:
+        return {"labels": []}
+    predictions = np.asarray(genre_model(embeddings), dtype=np.float32)
     scores = predictions.mean(axis=0) if predictions.ndim == 2 else predictions
     top = np.argsort(scores)[::-1][:8]
     return {

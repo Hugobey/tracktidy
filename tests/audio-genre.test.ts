@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { genreFromAudioLabels, resolveRowGenre } from '../src/lib/audio-genre.ts';
+import { clipForListener, genreFromAudioLabels, resolveRowGenre, shouldHearTrack } from '../src/lib/audio-genre.ts';
+import { listenerTarget, proxyAudioGenre } from '../worker/audio-listener.js';
 
 describe('audio genre model', () => {
   it('maps the Discogs400 style names onto the dropdown', () => {
@@ -63,14 +64,44 @@ describe('audio genre model', () => {
     expect(decision).toEqual({ genre: 'House', genreFailed: false });
   });
 
-  it('does not call the model when Discogs is busy', async () => {
+  it('listens when Discogs is busy and keeps a specific style', async () => {
     let called = false;
     const decision = await resolveRowGenre(new ArrayBuffer(8), '', true, async () => {
       called = true;
       return { genre: 'Trance', lookupFailed: false, unavailable: false };
     }, true);
-    expect(called).toBe(false);
+    expect(called).toBe(true);
+    expect(decision).toEqual({ genre: 'Trance', genreFailed: false });
+  });
+
+  it('does not keep a broad listener label while Discogs is busy', async () => {
+    const decision = await resolveRowGenre(new ArrayBuffer(8), '', true, async () => ({
+      genre: 'Electro',
+      lookupFailed: false,
+      unavailable: false,
+    }), true);
     expect(decision).toEqual({ genre: '', genreFailed: true });
+  });
+
+  it('keeps the busy failure when the listener is not running', async () => {
+    const decision = await resolveRowGenre(new ArrayBuffer(8), '', true, async () => ({
+      genre: '',
+      lookupFailed: false,
+      unavailable: true,
+    }), true);
+    expect(decision).toEqual({ genre: '', genreFailed: true });
+  });
+
+  it('sends a short middle clip and waits a minute before hearing the same track again', () => {
+    const bytes = new Uint8Array(4_000_000);
+    bytes[2_000_000] = 0xff;
+    bytes[2_000_001] = 0xfb;
+    const clip = clipForListener(bytes);
+    expect(clip.byteLength).toBeLessThan(bytes.byteLength);
+    expect(clip.byteLength).toBeLessThanOrEqual(1_500_000);
+    expect(shouldHearTrack('', true, false, 0, 1_000)).toBe(true);
+    expect(shouldHearTrack('House', true, false, 0, 1_000)).toBe(false);
+    expect(shouldHearTrack('', true, true, 5_000, 1_000)).toBe(false);
   });
 
   it('retries later when the model fails on an empty Discogs list', async () => {
@@ -96,5 +127,56 @@ describe('audio genre model', () => {
     }, true);
     expect(called).toBe(false);
     expect(decision).toEqual({ genre: '', genreFailed: false });
+  });
+});
+
+describe('audio listener proxy', () => {
+  it('refuses a public http listener', () => {
+    expect(listenerTarget({ AUDIO_LISTENER_URL: 'http://example.com/v1/listen', AUDIO_LISTENER_SECRET: 's' })).toBeNull();
+    expect(listenerTarget({ AUDIO_LISTENER_URL: 'https://listen.example/v1/listen', AUDIO_LISTENER_SECRET: 's' })?.url).toBe(
+      'https://listen.example/v1/listen',
+    );
+  });
+
+  it('answers unavailable when the listener is not configured', async () => {
+    const response = await proxyAudioGenre(new Request('https://track-tidy.com/api/audio-genre', { method: 'POST' }), {});
+    expect(response.status).toBe(503);
+    expect(await response.json()).toEqual({ labels: [], error: 'unavailable' });
+  });
+
+  it('forwards one clip and returns the listener JSON', async () => {
+    let forwarded = '';
+    const response = await proxyAudioGenre(
+      new Request('https://track-tidy.com/api/audio-genre', {
+        method: 'POST',
+        body: 'clip',
+        headers: { 'content-length': '4' },
+      }),
+      { AUDIO_LISTENER_URL: 'https://listen.example/v1/listen', AUDIO_LISTENER_SECRET: 'secret' },
+      async (_url, init) => {
+        forwarded = String(init?.headers && 'authorization' in init.headers ? init.headers.authorization : '');
+        return new Response(JSON.stringify({ labels: [{ label: 'Electronic---House', score: 0.4 }] }), { status: 200 });
+      },
+    );
+    expect(forwarded).toBe('Bearer secret');
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ labels: [{ label: 'Electronic---House', score: 0.4 }] });
+  });
+
+  it('rejects a clip that is too large before calling the listener', async () => {
+    let called = false;
+    const response = await proxyAudioGenre(
+      new Request('https://track-tidy.com/api/audio-genre', {
+        method: 'POST',
+        headers: { 'content-length': '3000000' },
+      }),
+      { AUDIO_LISTENER_URL: 'https://listen.example/v1/listen', AUDIO_LISTENER_SECRET: 'secret' },
+      async () => {
+        called = true;
+        return new Response('{}');
+      },
+    );
+    expect(called).toBe(false);
+    expect(response.status).toBe(413);
   });
 });
