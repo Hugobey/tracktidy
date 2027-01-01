@@ -44,7 +44,8 @@ import {
   acceptCatalogGenre,
   acceptSequencedGenre,
   genreIsSpecific,
-  matchPassWidth,
+  GENRE_RETRY_MS,
+  MATCH_AUTO_LIMIT,
   matchWaitAfterLookup,
   resumeMeasureSettled,
   settleFinishedLookup,
@@ -75,7 +76,7 @@ import { takeEditorFields } from '../lib/library-link.ts';
 import { loadCrate, packCrate, saveCrate, sealCrate, unpackCrate, unsealRows, withoutSealedRows } from '../lib/library-store.ts';
 import { useWorkspace } from '../context/WorkspaceContext.tsx';
 import { fitArtwork, loadArtwork, searchDiscogsArtwork } from '../lib/artwork.ts';
-import { clipForListener, HEAR_AGAIN_MS, resolveRowGenre, shouldHearTrack } from '../lib/audio-genre.ts';
+import { clipForListener, HEAR_AGAIN_MS, lookupAudioGenre, resolveRowGenre, shouldHearTrack } from '../lib/audio-genre.ts';
 import { DISCOGS_QUIET_MS } from '../lib/discogs.ts';
 import { matchSummary, resolveDiscogsTrack, type MatchCounts, type NameDecision } from '../lib/identify.ts';
 import { stopPreview } from '../lib/preview-audio.ts';
@@ -459,6 +460,10 @@ export default function LibraryPage() {
   const genreCooling = useRef(new Set<string>());
   /** Next time this row may be sent to the listener. */
   const hearAfter = useRef(new Map<string, number>());
+  /** Waiting for the next ordered genre pass. The row stays quiet instead of saying Retrying. */
+  const genreQueued = useRef(new Set<string>());
+  /** Listener misses for this row. Past the cap, the row waits for Retry. */
+  const genrePasses = useRef(new Map<string, number>());
   const genreHold = useRef(0);
   /** After a Discogs 429, later tracks in this crate use the other catalogs. */
   const discogsQuietUntil = useRef(0);
@@ -1063,6 +1068,8 @@ export default function LibraryPage() {
     genreDone.current.delete(id);
     genreCooling.current.delete(id);
     hearAfter.current.delete(id);
+    genreQueued.current.delete(id);
+    genrePasses.current.delete(id);
     albumAsked.current.delete(id);
     failedWaves.current.delete(id);
     stops.current.delete(id);
@@ -1093,6 +1100,8 @@ export default function LibraryPage() {
     genreDone.current.delete(id);
     genreCooling.current.delete(id);
     hearAfter.current.delete(id);
+    genreQueued.current.delete(id);
+    genrePasses.current.delete(id);
     albumAsked.current.delete(id);
     failedWaves.current.delete(id);
     stops.current.delete(id);
@@ -1129,6 +1138,7 @@ export default function LibraryPage() {
     const next = new Map<string, RowAttention>();
     for (const id of pausedIds.current) next.set(id, 'paused');
     const markRetry = (id: string) => {
+      if (genreQueued.current.has(id)) return;
       if (!next.has(id)) next.set(id, 'retrying');
     };
     for (const [id, at] of matchNotBefore.current) {
@@ -1140,10 +1150,7 @@ export default function LibraryPage() {
     for (const id of genreCooling.current) markRetry(id);
     for (const id of offlineHeld.current) markRetry(id);
     const matchingId = activeMatch.current;
-    if (matchingId && !next.has(matchingId)) {
-      const tries = matchAttempts.current.get(matchingId) ?? 0;
-      next.set(matchingId, tries > 0 ? 'retrying' : 'checking');
-    }
+    if (matchingId) next.set(matchingId, 'checking');
     const measuringId = activeMeasure.current;
     if (measuringId && !next.has(measuringId)) {
       const tries = measureTries.current.get(measuringId) ?? 0;
@@ -1151,11 +1158,10 @@ export default function LibraryPage() {
     }
     setRowAttention((current) => (sameAttention(current, next) ? current : next));
     const waiting =
-      [...matchNotBefore.current.values()].some((at) => at > now) ||
+      [...matchNotBefore.current.entries()].some(([id, at]) => at > now && !genreQueued.current.has(id)) ||
       [...analysisWait.current.values()].some((at) => at > now) ||
       genreCooling.current.size > 0 ||
       offlineHeld.current.size > 0 ||
-      (matchingId !== null && (matchAttempts.current.get(matchingId) ?? 0) > 0) ||
       (measuringId !== null && (measureTries.current.get(measuringId) ?? 0) > 0);
     const link = crateLinkNote({
       offline: !browserOnline(),
@@ -1434,6 +1440,8 @@ export default function LibraryPage() {
     waveTries.current.clear();
     measureTries.current.clear();
     offlineHeld.current.clear();
+    genreQueued.current.clear();
+    genrePasses.current.clear();
     activeMatch.current = null;
     activeMeasure.current = null;
     catalogBusyUntil.current = 0;
@@ -1458,8 +1466,13 @@ export default function LibraryPage() {
       if (at < soonest) soonest = at;
     }
     if (!Number.isFinite(soonest)) return;
+    const delay = matchingRef.current ? Math.max(1000, soonest - Date.now()) : Math.max(0, soonest - Date.now());
     matchRetryTimer.current = window.setTimeout(() => {
       matchRetryTimer.current = null;
+      if (matchingRef.current) {
+        armMatchRetry();
+        return;
+      }
       const now = Date.now();
       for (const [id, at] of matchNotBefore.current) {
         if (at <= now) matchNotBefore.current.delete(id);
@@ -1467,7 +1480,7 @@ export default function LibraryPage() {
       scheduleMatchRef.current();
       publishAttention();
       if (matchNotBefore.current.size > 0) armMatchRetry();
-    }, Math.max(0, soonest - Date.now()));
+    }, delay);
   }
 
   function dropQueue() {
@@ -1779,16 +1792,90 @@ export default function LibraryPage() {
             noteThrownMatch(track.id);
           }
         };
+        const genreStillOpen = (id: string) => {
+          const row = rowsRef.current.find((item) => item.id === id);
+          return Boolean(row && trackNeedsGenre(row) && !genreDone.current.has(id));
+        };
+        /**
+         * Another listen for this row before the next track starts.
+         * A failed listener is tried again. A real answer that is not a specific genre stops here.
+         */
+        const hearOpenGenre = async (id: string): Promise<'filled' | 'again' | 'done'> => {
+          const row = rowsRef.current.find((item) => item.id === id);
+          if (!row || !genreStillOpen(id)) return 'filled';
+          hearAfter.current.delete(id);
+          matchNotBefore.current.delete(id);
+          genreCooling.current.delete(id);
+          clearPause(id, 'lookup');
+          genreQueued.current.add(id);
+          activeMatch.current = id;
+          publishAttention();
+          try {
+            const bytes = await bytesForGenreModel(row, true);
+            if (!bytes || bytes.byteLength === 0) return 'again';
+            const heard = await lookupAudioGenre(bytes);
+            if (heard.lookupFailed || heard.unavailable) return 'again';
+            const genre = heard.genre && genreIsSpecific(heard.genre) ? heard.genre : '';
+            if (!genre) return 'done';
+            const latest = rowsRef.current.find((item) => item.id === id) ?? row;
+            const next = withGenre(latest, genre, true);
+            genreDone.current.add(id);
+            genreQueued.current.delete(id);
+            genrePasses.current.delete(id);
+            clearPause(id, 'lookup');
+            matchNotBefore.current.delete(id);
+            setRows(rowsRef.current.map((item) => (item.id === id ? next : item)));
+            return 'filled';
+          } catch {
+            return 'again';
+          } finally {
+            if (activeMatch.current === id) activeMatch.current = null;
+            publishAttention();
+          }
+        };
         let index = 0;
         while (index < pending.length && !halted && matchGen.current === generation) {
           if (!browserOnline()) {
             stopCrate();
             break;
           }
-          const width = matchPassWidth(Date.now() < discogsQuietUntil.current);
-          const wave = pending.slice(index, index + width);
-          index += wave.length;
-          await Promise.all(wave.map((track) => matchOne(track)));
+          const track = pending[index];
+          index += 1;
+          if (!track) continue;
+          await matchOne(track);
+          let outcome: 'filled' | 'again' | 'done' = genreStillOpen(track.id) ? 'again' : 'filled';
+          let extra = 0;
+          while (extra < 2 && outcome === 'again' && !halted && matchGen.current === generation) {
+            extra += 1;
+            outcome = await hearOpenGenre(track.id);
+          }
+          if (!genreStillOpen(track.id)) {
+            genreQueued.current.delete(track.id);
+            genrePasses.current.delete(track.id);
+            continue;
+          }
+          if (outcome === 'again') {
+            const passes = (genrePasses.current.get(track.id) ?? 0) + 1;
+            genrePasses.current.set(track.id, passes);
+            if (passes >= MATCH_AUTO_LIMIT) {
+              genreQueued.current.delete(track.id);
+              matchNotBefore.current.delete(track.id);
+              pauseRow(track.id, 'lookup');
+              publishAttention();
+              continue;
+            }
+            hearAfter.current.delete(track.id);
+          } else {
+            hearAfter.current.set(track.id, Date.now() + HEAR_AGAIN_MS);
+          }
+          const quietLeft = discogsQuietUntil.current - Date.now();
+          const wait = outcome === 'done' && quietLeft > 0 ? Math.max(GENRE_RETRY_MS, quietLeft) : GENRE_RETRY_MS;
+          matchNotBefore.current.set(track.id, Date.now() + wait);
+          genreQueued.current.add(track.id);
+          genreCooling.current.delete(track.id);
+          clearPause(track.id, 'lookup');
+          armMatchRetry();
+          publishAttention();
         }
       } finally {
         pending.forEach((row) => matchQueued.current.delete(row.id));
