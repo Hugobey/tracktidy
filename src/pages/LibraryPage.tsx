@@ -1071,10 +1071,10 @@ export default function LibraryPage() {
     if (activeMeasure.current === id) activeMeasure.current = null;
   }
 
-  /** One clip per minute while the catalogs have no specific genre. */
-  function takeHear(id: string, genre: string, discogsEmpty: boolean, discogsFailed: boolean): boolean {
+  /** One clip per minute. The listener runs instead of waiting on a Discogs style. */
+  function takeHear(id: string): boolean {
     const nextHearAt = hearAfter.current.get(id) ?? 0;
-    if (!shouldHearTrack(genre, discogsEmpty, discogsFailed, nextHearAt, Date.now())) return false;
+    if (!shouldHearTrack(nextHearAt, Date.now())) return false;
     hearAfter.current.set(id, Date.now() + HEAR_AGAIN_MS);
     return true;
   }
@@ -1676,7 +1676,7 @@ export default function LibraryPage() {
           const transportRetry = retryDelay !== null;
           const transportGaveUp = transportFailed && retryDelay === null;
           const discogsEmpty = decision.discogsEmpty === true;
-          const hear = needsGenre && takeHear(current.id, decision.genre ?? '', discogsEmpty, discogsFailed);
+          const hear = needsGenre && takeHear(current.id);
           const heard = needsGenre
             ? await resolveRowGenre(
                 await bytesForGenreModel(current, hear),
@@ -2335,7 +2335,7 @@ export default function LibraryPage() {
         }
         const discogsFailed = Boolean(decision.lookupFailed || decision.genreLookupFailed);
         const discogsEmpty = decision.discogsEmpty === true;
-        const hear = takeHear(row.id, decision.genre ?? '', discogsEmpty, discogsFailed);
+        const hear = takeHear(row.id);
         const heard = await resolveRowGenre(
           await bytesForGenreModel(row, hear),
           decision.genre ?? '',

@@ -54,14 +54,14 @@ describe('audio genre model', () => {
     expect(decision).toEqual({ genre: 'Trance', genreFailed: false });
   });
 
-  it('does not call the model when Discogs already returned a style', async () => {
+  it('replaces a Discogs style with the listener', async () => {
     let called = false;
     const decision = await resolveRowGenre(new ArrayBuffer(8), 'House', false, async () => {
       called = true;
       return { genre: 'Trance', lookupFailed: false, unavailable: false };
     });
-    expect(called).toBe(false);
-    expect(decision).toEqual({ genre: 'House', genreFailed: false });
+    expect(called).toBe(true);
+    expect(decision).toEqual({ genre: 'Trance', genreFailed: false });
   });
 
   it('listens when Discogs is busy and keeps a specific style', async () => {
@@ -99,9 +99,8 @@ describe('audio genre model', () => {
     const clip = clipForListener(bytes);
     expect(clip.byteLength).toBeLessThan(bytes.byteLength);
     expect(clip.byteLength).toBeLessThanOrEqual(1_500_000);
-    expect(shouldHearTrack('', true, false, 0, 1_000)).toBe(true);
-    expect(shouldHearTrack('House', true, false, 0, 1_000)).toBe(false);
-    expect(shouldHearTrack('', true, true, 5_000, 1_000)).toBe(false);
+    expect(shouldHearTrack(0, 1_000)).toBe(true);
+    expect(shouldHearTrack(5_000, 1_000)).toBe(false);
   });
 
   it('retries later when the model fails on an empty Discogs list', async () => {

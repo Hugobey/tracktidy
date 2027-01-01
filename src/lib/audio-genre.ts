@@ -46,16 +46,8 @@ export function clipForListener(bytes: Uint8Array, max = CLIP_BYTES): Uint8Array
   return bytes.subarray(start, Math.min(bytes.byteLength, start + max));
 }
 
-/** Listen when the catalogs have no specific genre, and not again until the quiet gap ends. */
-export function shouldHearTrack(
-  genre: string,
-  discogsEmpty: boolean,
-  discogsFailed: boolean,
-  nextHearAt: number,
-  now: number,
-): boolean {
-  if (!discogsEmpty && !discogsFailed) return false;
-  if (specificStyle(genre)) return false;
+/** The row still needs a genre. Discogs does not decide whether the listener runs. */
+export function shouldHearTrack(nextHearAt: number, now: number): boolean {
   return nextHearAt <= now;
 }
 
@@ -103,24 +95,21 @@ export async function lookupAudioGenre(buffer: ArrayBuffer): Promise<HeardGenre>
 }
 
 /**
- * A catalog style wins when Discogs actually answered.
- * An empty or busy answer lets the listener fill a specific genre.
- * A listener that is not running leaves the busy catalog failure in place.
+ * The listener supplies the genre. A specific score replaces a Discogs style.
+ * A broad score is ignored. A listener that is not running leaves the catalog genre in place.
  */
 export async function resolveRowGenre(
   buffer: ArrayBuffer | null,
   discogsGenre: string,
   discogsFailed: boolean,
   hear: (buffer: ArrayBuffer) => Promise<HeardGenre> = lookupAudioGenre,
-  discogsEmpty = false,
+  _discogsEmpty = false,
 ): Promise<{ genre: string; genreFailed: boolean }> {
-  const catalogHasStyle = !discogsFailed && !discogsEmpty && discogsGenre.trim() !== '';
-  if (catalogHasStyle) return { genre: discogsGenre, genreFailed: false };
-  if (!buffer || buffer.byteLength === 0) return { genre: discogsGenre, genreFailed: discogsFailed };
+  const catalog = discogsGenre.trim();
+  if (!buffer || buffer.byteLength === 0) return { genre: catalog, genreFailed: catalog ? false : discogsFailed };
   const heard = await hear(buffer);
   if (heard.genre && specificStyle(heard.genre)) return { genre: heard.genre, genreFailed: false };
-  if (heard.lookupFailed) return { genre: discogsGenre, genreFailed: true };
-  if (heard.unavailable) return { genre: discogsGenre, genreFailed: discogsFailed };
-  if (heard.genre && !discogsFailed) return { genre: heard.genre, genreFailed: false };
-  return { genre: discogsGenre, genreFailed: discogsFailed };
+  if (heard.lookupFailed) return { genre: catalog, genreFailed: catalog ? false : true };
+  if (heard.unavailable) return { genre: catalog, genreFailed: catalog ? false : discogsFailed };
+  return { genre: catalog, genreFailed: catalog ? false : discogsFailed };
 }
