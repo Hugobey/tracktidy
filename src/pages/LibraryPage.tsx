@@ -1698,18 +1698,19 @@ export default function LibraryPage() {
                 undefined,
                 discogsEmpty,
               )
-            : { genre: decision.genre ?? '', genreFailed: discogsFailed };
+            : { genre: decision.genre ?? '', genreFailed: discogsFailed, fromListener: false };
           if (matchGen.current !== generation) {
             halted = true;
             return;
           }
           current = rowsRef.current.find((row) => row.id === track.id) ?? current;
           const foundGenre = !heard.genreFailed && heard.genre ? heard.genre : '';
-          const heardSpecific = genreIsSpecific(foundGenre);
+          const heardFromListener = heard.fromListener === true && foundGenre !== '';
+          const heardSpecific = genreIsSpecific(foundGenre) || heardFromListener;
           let next = current;
-          // A broad label is not written while a catalog still owes this track a style.
-          // A specific style from the listener closes the cell.
-          if (foundGenre && (decision.stylePending !== true || heardSpecific) && trackNeedsGenre(next) && foundGenre !== next.fields.genre) {
+          // A broad catalog label stays blank while a style is still owed.
+          // A listener match is a dropdown genre and closes the cell.
+          if (foundGenre && (heardFromListener || decision.stylePending !== true || heardSpecific) && trackNeedsGenre(next) && foundGenre !== next.fields.genre) {
             const settled = !trackNeedsGenre({
               ...next,
               failed: false,
@@ -1741,7 +1742,7 @@ export default function LibraryPage() {
             clearPause(next.id, 'lookup');
             armMatchRetry();
           } else matchNotBefore.current.delete(next.id);
-          if (!trackNeedsGenre(next)) {
+          if (!trackNeedsGenre(next) || heardFromListener) {
             genreDone.current.add(next.id);
             clearPause(next.id, 'lookup');
           }
@@ -1815,7 +1816,7 @@ export default function LibraryPage() {
             if (!bytes || bytes.byteLength === 0) return 'again';
             const heard = await lookupAudioGenre(bytes);
             if (heard.lookupFailed || heard.unavailable) return 'again';
-            const genre = heard.genre && genreIsSpecific(heard.genre) ? heard.genre : '';
+            const genre = heard.genre.trim();
             if (!genre) return 'done';
             const latest = rowsRef.current.find((item) => item.id === id) ?? row;
             const next = withGenre(latest, genre, true);
@@ -2431,8 +2432,9 @@ export default function LibraryPage() {
           discogsEmpty,
         );
         if (matchGen.current !== gen) return;
-        const heardSpecific = genreIsSpecific(!heard.genreFailed ? heard.genre : '');
-        const genreLabel = (!decision.stylePending || heardSpecific) && !heard.genreFailed && heard.genre && heard.genre !== row.fields.genre ? heard.genre : '';
+        const heardFromListener = heard.fromListener === true && !heard.genreFailed && Boolean(heard.genre);
+        const heardSpecific = genreIsSpecific(!heard.genreFailed ? heard.genre : '') || heardFromListener;
+        const genreLabel = (heardFromListener || !decision.stylePending || heardSpecific) && !heard.genreFailed && heard.genre && heard.genre !== row.fields.genre ? heard.genre : '';
         const cover = !discogsFailed && decision.cover ? await usableCover(decision.cover) : '';
         if (!discogsFailed) covers.set(row.id, cover);
         if (genreLabel || !discogsFailed) {

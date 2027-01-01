@@ -24,10 +24,6 @@ export function audioStyleName(label: string): string {
   return label.trim();
 }
 
-function specificStyle(genre: string): string {
-  return genreChoice([genre]).specific;
-}
-
 /**
  * A short slice from the middle of the file.
  * The Worker forwards this clip. It does not upload the whole track.
@@ -51,14 +47,23 @@ export function shouldHearTrack(nextHearAt: number, now: number): boolean {
   return nextHearAt <= now;
 }
 
+function listedStyle(genre: string): string {
+  const choice = genreChoice([genre]);
+  return choice.specific || choice.broad || '';
+}
+
 /** Closest dropdown label for a Discogs400 score list. Soft scores under 0.08 are ignored. */
 export function genreFromAudioLabels(labels: readonly AudioGenreLabel[]): string {
-  const styles = labels
-    .filter((item) => Number.isFinite(item.score) && item.score >= SCORE_FLOOR)
-    .map((item) => audioStyleName(item.label))
-    .filter(Boolean);
+  const ranked = labels.filter((item) => Number.isFinite(item.score) && item.score >= SCORE_FLOOR);
+  const styles = ranked.map((item) => audioStyleName(item.label)).filter(Boolean);
   const choice = genreChoice(styles);
-  return choice.specific || choice.broad || '';
+  if (choice.specific || choice.broad) return choice.specific || choice.broad;
+  for (const item of ranked) {
+    const family = item.label.split('---')[0]?.trim() ?? '';
+    const parent = listedStyle(family);
+    if (parent) return parent;
+  }
+  return '';
 }
 
 const unavailable: HeardGenre = { genre: '', lookupFailed: false, unavailable: true };
@@ -95,8 +100,8 @@ export async function lookupAudioGenre(buffer: ArrayBuffer): Promise<HeardGenre>
 }
 
 /**
- * The listener supplies the genre. A specific score replaces a Discogs style.
- * A broad score is ignored. A listener that is not running leaves the catalog genre in place.
+ * The listener supplies the genre. Any dropdown match replaces a Discogs style.
+ * A listener that is not running leaves the catalog genre in place.
  */
 export async function resolveRowGenre(
   buffer: ArrayBuffer | null,
@@ -104,12 +109,13 @@ export async function resolveRowGenre(
   discogsFailed: boolean,
   hear: (buffer: ArrayBuffer) => Promise<HeardGenre> = lookupAudioGenre,
   _discogsEmpty = false,
-): Promise<{ genre: string; genreFailed: boolean }> {
+): Promise<{ genre: string; genreFailed: boolean; fromListener: boolean }> {
   const catalog = discogsGenre.trim();
-  if (!buffer || buffer.byteLength === 0) return { genre: catalog, genreFailed: catalog ? false : discogsFailed };
+  if (!buffer || buffer.byteLength === 0) return { genre: catalog, genreFailed: catalog ? false : discogsFailed, fromListener: false };
   const heard = await hear(buffer);
-  if (heard.genre && specificStyle(heard.genre)) return { genre: heard.genre, genreFailed: false };
-  if (heard.lookupFailed) return { genre: catalog, genreFailed: catalog ? false : true };
-  if (heard.unavailable) return { genre: catalog, genreFailed: catalog ? false : discogsFailed };
-  return { genre: catalog, genreFailed: catalog ? false : discogsFailed };
+  const listed = listedStyle(heard.genre);
+  if (listed) return { genre: listed, genreFailed: false, fromListener: true };
+  if (heard.lookupFailed) return { genre: catalog, genreFailed: catalog ? false : true, fromListener: false };
+  if (heard.unavailable) return { genre: catalog, genreFailed: catalog ? false : discogsFailed, fromListener: false };
+  return { genre: catalog, genreFailed: catalog ? false : discogsFailed, fromListener: false };
 }

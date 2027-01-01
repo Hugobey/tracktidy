@@ -18,6 +18,11 @@ describe('audio genre model', () => {
       ]),
     ).toBe('Drum & Bass');
     expect(genreFromAudioLabels([{ label: 'Electronic---Tech House', score: 0.6 }])).toBe('Tech House');
+    expect(genreFromAudioLabels([{ label: 'Electronic---Experimental', score: 0.46 }])).toBe('Experimental');
+    expect(genreFromAudioLabels([{ label: 'Electronic---Drone', score: 0.31 }])).toBe('Drone');
+    expect(genreFromAudioLabels([{ label: 'Electronic---IDM', score: 0.4 }])).toBe('IDM');
+    expect(genreFromAudioLabels([{ label: 'Hip Hop---Trap', score: 0.55 }])).toBe('Trap');
+    expect(genreFromAudioLabels([{ label: 'Electronic---Electro', score: 0.4 }])).toBe('Electro');
   });
 
   it('ignores a score too soft to trust', () => {
@@ -36,7 +41,7 @@ describe('audio genre model', () => {
       }),
       true,
     );
-    expect(decision).toEqual({ genre: 'House', genreFailed: false });
+    expect(decision).toEqual({ genre: 'House', genreFailed: false, fromListener: false });
   });
 
   it('uses the model when Discogs returns an empty style list', async () => {
@@ -51,7 +56,7 @@ describe('audio genre model', () => {
       }),
       true,
     );
-    expect(decision).toEqual({ genre: 'Trance', genreFailed: false });
+    expect(decision).toEqual({ genre: 'Trance', genreFailed: false, fromListener: true });
   });
 
   it('replaces a Discogs style with the listener', async () => {
@@ -61,7 +66,7 @@ describe('audio genre model', () => {
       return { genre: 'Trance', lookupFailed: false, unavailable: false };
     });
     expect(called).toBe(true);
-    expect(decision).toEqual({ genre: 'Trance', genreFailed: false });
+    expect(decision).toEqual({ genre: 'Trance', genreFailed: false, fromListener: true });
   });
 
   it('listens when Discogs is busy and keeps a specific style', async () => {
@@ -71,16 +76,16 @@ describe('audio genre model', () => {
       return { genre: 'Trance', lookupFailed: false, unavailable: false };
     }, true);
     expect(called).toBe(true);
-    expect(decision).toEqual({ genre: 'Trance', genreFailed: false });
+    expect(decision).toEqual({ genre: 'Trance', genreFailed: false, fromListener: true });
   });
 
-  it('does not keep a broad listener label while Discogs is busy', async () => {
+  it('keeps a listener label that matches the dropdown', async () => {
     const decision = await resolveRowGenre(new ArrayBuffer(8), '', true, async () => ({
       genre: 'Electro',
       lookupFailed: false,
       unavailable: false,
     }), true);
-    expect(decision).toEqual({ genre: '', genreFailed: true });
+    expect(decision).toEqual({ genre: 'Electro', genreFailed: false, fromListener: true });
   });
 
   it('keeps the busy failure when the listener is not running', async () => {
@@ -89,7 +94,7 @@ describe('audio genre model', () => {
       lookupFailed: false,
       unavailable: true,
     }), true);
-    expect(decision).toEqual({ genre: '', genreFailed: true });
+    expect(decision).toEqual({ genre: '', genreFailed: true, fromListener: false });
   });
 
   it('sends a short middle clip and waits a minute before hearing the same track again', () => {
@@ -115,7 +120,7 @@ describe('audio genre model', () => {
       }),
       true,
     );
-    expect(decision).toEqual({ genre: '', genreFailed: true });
+    expect(decision).toEqual({ genre: '', genreFailed: true, fromListener: false });
   });
 
   it('does not call the model when the file is not in the crate', async () => {
@@ -125,7 +130,7 @@ describe('audio genre model', () => {
       return { genre: 'Trance', lookupFailed: false, unavailable: false };
     }, true);
     expect(called).toBe(false);
-    expect(decision).toEqual({ genre: '', genreFailed: false });
+    expect(decision).toEqual({ genre: '', genreFailed: false, fromListener: false });
   });
 });
 
