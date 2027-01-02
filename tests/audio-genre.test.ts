@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { clipForListener, genreFromAudioLabels, resolveRowGenre, shouldHearTrack } from '../src/lib/audio-genre.ts';
-import { listenerTarget, proxyAudioGenre } from '../worker/audio-listener.js';
+import { LISTENER_MS, listenerTarget, proxyAudioGenre } from '../worker/audio-listener.js';
 
 describe('audio genre model', () => {
   it('maps the Discogs400 style names onto the dropdown', () => {
@@ -146,6 +146,10 @@ describe('audio listener proxy', () => {
     const response = await proxyAudioGenre(new Request('https://track-tidy.com/api/audio-genre', { method: 'POST' }), {});
     expect(response.status).toBe(503);
     expect(await response.json()).toEqual({ labels: [], error: 'unavailable' });
+  });
+
+  it('waits long enough for a slow upload and the model', () => {
+    expect(LISTENER_MS).toBe(180_000);
   });
 
   it('forwards one clip and returns the listener JSON', async () => {

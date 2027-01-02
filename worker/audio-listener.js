@@ -5,7 +5,11 @@
  */
 
 const MAX_BYTES = 2_000_000;
-const LISTENER_MS = 20_000;
+/**
+ * The clock starts when the clip begins to upload.
+ * The model may use 90s after the file arrives, so a slow connection needs the rest.
+ */
+export const LISTENER_MS = 180_000;
 
 function json(body, status) {
   return Response.json(body, { status, headers: { 'cache-control': 'no-store' } });
